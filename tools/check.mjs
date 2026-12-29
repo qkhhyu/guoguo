@@ -126,6 +126,18 @@ const HOME = [180, 336];
   ui.ex.ui_code(1); ui.run(200); snap(); ui.tap(180, 180); ui.run(300);
   ok('激活提示会挡住下面的操作', ui.app() === 'home' && ui.log.filter(l => l[0] === 'talk').length === t0);
   ui.ex.ui_code(0); ui.run(200);
+  // 没联网时，给大人看的提示不能挡着孩子玩
+  const pops = () => ui.log.filter(l => l[0] === 'sfx' && l[1] === 2).length;
+  ui.ex.ui_open(2); ui.run(1200); ui.ex.ui_code(1); ui.run(300); snap();
+  const p0 = pops();
+  for (let i = 0; i < 60 && pops() === p0; i++) { ui.tap(80 + (i * 67) % 200, 90 + (i * 41) % 190); ui.run(120); }
+  ok('正在玩时不弹出大人的提示', ui.app() === 'game' && pops() > p0);
+  ui.tap(...HOME); ui.run(900); snap(); ui.tap(180, 200); ui.run(300);
+  ok('回到桌面才显示提示', ui.app() === 'home' && talks() === t0);
+  ui.tap(...HOME); ui.run(300); snap(); ui.tap(180, 200); ui.run(300);
+  ok('点小伙伴能收起提示，接着玩', ui.app() === 'home' && talks() === t0 + 1);
+  ui.ex.ui_open(2); ui.run(1200); ui.ex.ui_code(1); ui.run(100); ui.ex.ui_code(0); ui.tap(...HOME); ui.run(900); ui.tap(180, 200); ui.run(300);
+  ok('联网成功后，等着的提示不再出现', ui.app() === 'home' && talks() === t0 + 2);
   sheet(dir + '5-themes.png', shots);
 }
 

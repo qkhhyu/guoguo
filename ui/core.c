@@ -161,12 +161,61 @@ static void peek_remove(void)
     peek = NULL;
 }
 
-void ui_add_home_button(lv_obj_t *parent)
+static void friend_button(lv_obj_t *parent, lv_event_cb_t clicked)
 {
     lv_obj_t *b = ui_img(parent, art(T->button), MID - 66, SCR - 66);
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_ext_click_area(b, 14);
-    lv_obj_add_event_cb(b, home_clicked, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(b, clicked, LV_EVENT_CLICKED, NULL);
+}
+void ui_add_home_button(lv_obj_t *parent) { friend_button(parent, home_clicked); }
+
+/* ---------- 给大人看的提示卡 ----------
+ * 孩子正在玩时不弹出来，回到桌面才显示；点下面的小伙伴就收起来。没联网也不能挡着孩子玩。 */
+static char note[240];
+static const lv_font_t *note_font;      /* NULL 表示 note 是激活码 */
+static bool note_waiting;
+
+static void notice_close(void)
+{
+    if (notice) lv_obj_delete(notice);
+    notice = NULL;
+}
+
+static void notice_clicked(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    H->sfx(KIDS_SFX_TAP);
+    if (notice) lv_obj_delete_async(notice);      /* 正在处理它里面按钮的点击，不能当场删 */
+    notice = NULL;
+}
+
+static void notice_show(void)
+{
+    notice_close();
+    note_waiting = false;
+    notice = ui_dot(lv_layer_top(), MID, MID, SCR, SCR, 0xFFF6E6);
+    lv_obj_add_flag(notice, LV_OBJ_FLAG_CLICKABLE);      /* 挡住下面的触摸 */
+    friend_button(notice, notice_clicked);
+    if (iris) lv_obj_move_foreground(iris);
+    if (!note_font) { parent_activation_card(notice, note); return; }
+    lv_obj_t *l = lv_label_create(notice);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_width(l, 262);
+    lv_obj_set_style_text_font(l, note_font, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(0x3A1D10), 0);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_line_space(l, 6, 0);
+    lv_label_set_text(l, note);
+    lv_obj_align(l, LV_ALIGN_CENTER, 0, -16);
+}
+
+static void notice_request(const char *text, const lv_font_t *font)
+{
+    lv_strlcpy(note, text, sizeof(note));
+    note_font = font;
+    if (cur == &APP_HOME && !iris) notice_show();
+    else note_waiting = true;
 }
 
 static void app_switch(void)
@@ -178,6 +227,7 @@ static void app_switch(void)
     root = ui_layer(lv_screen_active(), 0, 0, SCR, SCR);
     cur->open(root);
     if (cur->home_button) ui_add_home_button(root);
+    if (cur == &APP_HOME && note_waiting) notice_show();
 }
 
 void ui_go(const app_def_t *app)
@@ -257,35 +307,13 @@ const lv_image_dsc_t *kids_ui_blank_cover(void) { return art(ART_HOME_MOON); }
 const char *kids_ui_theme_name(void) { return T->name; }
 void kids_ui_offline(bool on) { S.offline = on; }
 
-static void notice_close(void)
-{
-    if (notice) lv_obj_delete(notice);
-    notice = NULL;
-}
-
-lv_obj_t *ui_notice_open(void)
-{
-    notice_close();
-    notice = ui_dot(lv_layer_top(), MID, MID, SCR, SCR, 0xFFF6E6);
-    lv_obj_add_flag(notice, LV_OBJ_FLAG_CLICKABLE);      /* 挡住下面的触摸 */
-    ui_img(notice, art(T->button), MID - 66, SCR - 66);
-    return notice;
-}
-
 void kids_ui_notice(const char *text, const lv_font_t *font)
 {
-    if (!text || !text[0]) { notice_close(); return; }
-    ui_notice_open();
-    lv_obj_t *l = lv_label_create(notice);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(l, 262);
-    lv_obj_set_style_text_font(l, font, 0);
-    lv_obj_set_style_text_color(l, lv_color_hex(0x3A1D10), 0);
-    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_line_space(l, 6, 0);
-    lv_label_set_text(l, text);
-    lv_obj_align(l, LV_ALIGN_CENTER, 0, -16);
+    if (text && text[0]) { notice_request(text, font); return; }
+    note_waiting = false;
+    notice_close();
 }
+void kids_ui_activation(const char *code) { notice_request(code, NULL); }
 void kids_ui_story_progress(int permille) { if (cur == &APP_STORY) story_progress(permille); }
 void kids_ui_media_ended(void)
 {

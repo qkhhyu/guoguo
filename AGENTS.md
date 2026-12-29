@@ -13,7 +13,8 @@
 ## 当前约定
 
 - **静音。** 2026-12-29 起不做出声测试。固件由 `firmware/board/config.h` 的 `GUOGUO_QUIET` 控制，预览网页默认关声音，跑浏览器要加 `--mute-audio`。用户说可以出声之前不要改。
-- **烧录前必须问。** 第一次烧录前先完整备份板子现有固件。
+- **烧录前必须问。** 板子的原厂固件已备份在 `backup/`（不进 git，里面有 Wi-Fi 密码），怎么还原见下面。
+- **提交消息。** 只写一句中文，格式像 `feat(ui): 配网提示不再挡住孩子玩`，不写任何和 Claude 有关的内容。
 
 ## 改界面
 
@@ -29,6 +30,11 @@
 3. `node tools/firmware.mjs`，完整编译但不烧录。第一次约 20 分钟，之后只编改动的部分。电脑内存紧张时会自动减少并行；`JOBS=2` 可以再降。
 4. 改了纯逻辑函数，运行 `python tools/hosttest.py` 在电脑上对照。
 5. `python tools/sdcard.py --sample` 生成一份示例 SD 卡内容。
+
+烧录和还原都用 ESP-IDF 自带的 esptool，端口以实际为准：
+
+- 烧录：在 `.deps/xiaozhi/build` 里运行 `python -m esptool --chip esp32s3 -p COM27 write-flash "@flash_args"`。不要烧 `merged-binary.bin`，它会清掉 Wi-Fi 和家长设置。
+- 还原原厂：`python -m esptool --chip esp32s3 -p COM27 write-flash 0x0 backup/original-*-20261229.bin`。
 
 依赖都在 `.deps/`，缺了运行 `bash tools/setup.sh`。ESP-IDF 6.1.1 在 `E:\Espressif`，换位置用环境变量 `GUOGUO_IDF` 和 `GUOGUO_IDF_TOOLS`。
 

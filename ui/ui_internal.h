@@ -80,7 +80,7 @@ int theme_find(const char *id);
 lv_obj_t *friend_create(lv_obj_t *parent, bool peek);
 void friend_giggle(lv_point_t p);
 
-lv_obj_t *ui_notice_open(void);      /* 盖住全屏的提示卡，只给大人看 */
+void parent_activation_card(lv_obj_t *card, const char *code);      /* 提示卡里的激活步骤 */
 
 /* 框架通知各应用 */
 void home_show_friend(void);

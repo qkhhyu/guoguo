@@ -29,9 +29,20 @@ public:
 
     bool InputData(std::vector<int16_t>& data) override {
         const bool ok = BoxAudioCodec::InputData(data);
-        if (ok) input_level_ = Level(data, 5000);
-        return ok;
+        if (!ok) return false;
+        input_level_ = Level(data, 5000);
+        int mic = 0, ref = 0;      // 两路交错：麦克风、喇叭回采
+        for (size_t i = 0; i + 1 < data.size(); i += 2) {
+            mic = std::max(mic, std::abs(static_cast<int>(data[i])));
+            ref = std::max(ref, std::abs(static_cast<int>(data[i + 1])));
+        }
+        if (mic > mic_peak_) mic_peak_ = mic;
+        if (ref > ref_peak_) ref_peak_ = ref;
+        return true;
     }
+    // 上次取走之后的最大音量，0~32768。写进日志，用来判断麦克风有没有在工作
+    int TakeMicPeak() { return mic_peak_.exchange(0); }
+    int TakeRefPeak() { return ref_peak_.exchange(0); }
 
     // 小智 15 秒没说话就会关喇叭省电。放故事时不能让它关。
     void EnableOutput(bool enable) override {
@@ -68,5 +79,5 @@ private:
 
     std::mutex write_mutex_;
     std::atomic<bool> media_active_{false};
-    std::atomic<int> max_volume_{100}, output_level_{0}, input_level_{0};
+    std::atomic<int> max_volume_{100}, output_level_{0}, input_level_{0}, mic_peak_{0}, ref_peak_{0};
 };

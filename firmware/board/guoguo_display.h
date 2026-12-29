@@ -58,7 +58,7 @@ private:
     std::atomic<bool> heard_{false}, happy_{false}, ended_{false}, notice_shown_{false};
     std::atomic<int> progress_{-1};
     kids_voice_t voice_ = KIDS_VOICE_IDLE;
-    int happy_ticks_ = 0, ticks_ = 0, playing_story_ = -1;
+    int happy_ticks_ = 0, ticks_ = 0, voice_ticks_ = 0, playing_story_ = -1;
     std::mutex pending_mutex_;
     std::string pending_app_;
     int pending_ticks_ = 0;

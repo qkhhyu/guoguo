@@ -220,10 +220,18 @@ void GuoguoDisplay::Tick() {
         notice_shown_ = false;
         kids_ui_notice(nullptr, nullptr);
     }
+    if (app.IsVoiceDetected()) voice_ticks_++;
     if (++ticks_ % (1000 / kTickMs) == 0) EverySecond();
 }
 
 void GuoguoDisplay::EverySecond() {
+    const bool listening = Application::GetInstance().GetDeviceState() == kDeviceStateListening;
+    if (codec_->input_enabled() && (listening || ticks_ % (10000 / kTickMs) == 0)) {
+        const int mic = codec_->TakeMicPeak(), ref = codec_->TakeRefPeak();
+        ESP_LOGI(TAG, "%s: mic peak %d, speaker loopback peak %d, human voice %d%%", listening ? "Listening" : "Waiting", mic, ref,
+                 voice_ticks_ * kTickMs / (listening ? 10 : 100));
+        voice_ticks_ = 0;
+    }
     kids_ui_offline(!WifiManager::GetInstance().IsConnected());
 
     const time_t now = time(nullptr);
@@ -294,6 +302,7 @@ void GuoguoDisplay::SetChatMessage(const char* role, const char* content) {
     if (!ready_ || strcmp(role, "system") != 0 || !ForAdults(Application::GetInstance().GetDeviceState())) return;
     DisplayLockGuard lock(this);
     notice_shown_ = true;
+    if (Application::GetInstance().GetDeviceState() == kDeviceStateUpgrading && strcmp(kids_ui_current(), "home") != 0) kids_ui_open("home");      // 升级完会重启，先停下手里的游戏
     const std::string code = SixDigits(content);
     if (code.empty()) kids_ui_notice(content, &BUILTIN_TEXT_FONT);
     else kids_ui_activation(code.c_str());      // 服务器给的整句话里有内置字体没有的字，只取数字
