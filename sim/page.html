@@ -5,13 +5,13 @@
 <title>果果圆屏原型</title>
 <meta name="claude:search" content="一个给幼儿用的圆屏 AI 玩具界面原型，可以直接点和滑。屏幕是一颗戴着兔耳朵、会说话的小草莓，也能换成小柿子或小兔子。左右滑动会变成月亮、一篮胡萝卜、皮球、镜头和小剧场，分别打开故事、拔萝卜、戳泡泡、相册和动画。旁边的按钮可以代替孩子说话。画面是蓝天下的藤蔓上挂着一台圆形设备。">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chiron+GoRound+TC:wght@500;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chiron+GoRound+TC:wght@500;800&display=swap" media="print" onload="this.media='all'">
 <style>
 :root{color-scheme:light dark;--sky:light-dark(#9AD5F1,#1C2558);--ink:light-dark(#3A1D10,#FFF1D6);--chip:light-dark(#fff,#33427F);--cloud:light-dark(#fff,#2C3A78);--main:#F2505E;--wood:light-dark(#6E4023,#3D2536);--leaf:light-dark(#5E8C3A,#3B5B4A);--leaf2:light-dark(#E07A2C,#7A4358)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-html,body{height:100%}
-body{margin:0;background:var(--sky);color:var(--ink);font:16px/1.65 "PingFang SC","Microsoft YaHei",sans-serif;overflow-x:clip}
+html,body{height:100%;overflow-x:clip}
+body{margin:0;background:var(--sky);color:var(--ink);font:16px/1.65 "PingFang SC","Microsoft YaHei",sans-serif}
 main{position:relative;min-height:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,420px);column-gap:clamp(24px,5vw,80px);align-items:center;max-width:1120px;margin:auto;padding:0 clamp(16px,4vw,48px) 32px}
 #tree{position:absolute;top:0;left:50%;width:1500px;transform:translateX(-50%);pointer-events:none;z-index:1}
 .stage{position:relative;display:flex;justify-content:center;padding-top:150px}
