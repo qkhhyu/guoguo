@@ -253,6 +253,7 @@ bool kids_ui_theme(const char *id)
     }
     return true;
 }
+const lv_image_dsc_t *kids_ui_blank_cover(void) { return art(ART_HOME_MOON); }
 const char *kids_ui_theme_name(void) { return T->name; }
 void kids_ui_offline(bool on) { S.offline = on; }
 

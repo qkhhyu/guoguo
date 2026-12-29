@@ -46,8 +46,8 @@ small{display:block;font-size:14px;margin-top:22px;max-width:36em}
 <h2>替孩子对它说</h2>
 <div class="row talk" id="talk"></div>
 <h2>大人可以试试</h2>
-<div class="row"><button id="fruit">换成小柿子</button><button id="bed" aria-pressed="false">到睡觉时间了</button><button id="done" aria-pressed="false">今天玩够了</button><button id="net" aria-pressed="false">断网</button><button id="mute" aria-pressed="false">静音</button></div>
-<small>按住它头顶的叶子 1.5 秒，可以进入家长设置。画面由准备上板的同一份代码绘制；故事、照片和动画是示例，声音暂时由浏览器朗读，对话是预设的，没有接 AI。</small>
+<div class="row"><button id="fruit">换成小柿子</button><button id="bed" aria-pressed="false">到睡觉时间了</button><button id="done" aria-pressed="false">今天玩够了</button><button id="net" aria-pressed="false">断网</button><button id="mute" aria-pressed="false">打开声音</button></div>
+<small>按住它头顶的叶子 1.5 秒，可以进入家长设置。画面由准备上板的同一份代码绘制；故事、照片和动画是示例，默认没有声音，打开后由浏览器朗读；对话是预设的，没有接 AI。</small>
 </section>
 </main>
 <script>
@@ -72,7 +72,7 @@ function tree(k){
 tree(0);
 
 // 声音：提示音现场合成，说话用浏览器朗读
-let ac,muted=false,level=0,speaking=0;
+let ac,muted=true,level=0,speaking=0;
 const beep=(f0,f1,t,type='sine',v=.16,d=0)=>{if(!ac||muted)return;const o=ac.createOscillator(),g=ac.createGain(),n=ac.currentTime+d;o.type=type;o.frequency.setValueAtTime(f0,n);o.frequency.exponentialRampToValueAtTime(f1,n+t);g.gain.setValueAtTime(v,n);g.gain.exponentialRampToValueAtTime(.001,n+t);o.connect(g).connect(ac.destination);o.start(n);o.stop(n+t)};
 const SFX=[()=>beep(520,760,.1),()=>beep(300,460,.14,'triangle',.12),()=>beep(420,1300,.09),()=>{beep(880,900,.12);beep(1320,1330,.2,'sine',.14,.09)},()=>[523,659,784,1047].forEach((f,i)=>beep(f,f*1.01,.24,'triangle',.18,i*.12)),()=>beep(180,90,.5,'triangle',.1),()=>{beep(1800,900,.04,'square',.05);beep(1200,600,.05,'square',.05,.07)}];
 let voice;
@@ -155,7 +155,7 @@ function fruitChanged(v){kind=v;tree(v);document.documentElement.style.setProper
 $('fruit').onclick=()=>{if(!ex)return;turn++;setMood(0);ex.ui_theme(kind?0:1);setTimeout(()=>say(`你好呀，我是${who()}`),700)};
 $('net').onclick=e=>{if(!ex)return;off=!off;flip(e.currentTarget,off);ex.ui_offline(+off);cap.textContent=off?'网断了。点一下它，看它怎么说。':'网络恢复了。'};
 $('done').onclick=e=>{if(!ex)return;turn++;setMood(0);done=!done;flip(e.currentTarget,done);ex.ui_time_up(+done);if(!done)say('又可以一起玩啦！')};
-$('mute').onclick=e=>{muted=!muted;flip(e.currentTarget,muted);if(muted)try{speechSynthesis.cancel()}catch{}};
+$('mute').onclick=e=>{muted=!muted;flip(e.currentTarget,!muted);e.currentTarget.textContent=muted?'打开声音':'关掉声音';if(muted)try{speechSynthesis.cancel()}catch{}};
 }
 </script>
 </body>

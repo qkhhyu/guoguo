@@ -1,0 +1,16 @@
+{
+    "manufacturer": "guoguo",
+    "type": "guoguo-185b",
+    "target": "esp32s3",
+    "builds": [
+        {
+            "name": "guoguo-185b",
+            "sdkconfig_append": [
+                "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME=\"main/boards/guoguo/guoguo-185b/partitions.csv\"",
+                "CONFIG_USE_DEVICE_AEC=y",
+                "CONFIG_LV_MEM_SIZE_KILOBYTES=256",
+                "CONFIG_LV_DEF_REFR_PERIOD=25"
+            ]
+        }
+    ]
+}

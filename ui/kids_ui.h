@@ -35,6 +35,7 @@ void kids_ui_voice(kids_voice_t state);       /* 对话状态，任何应用里�
 void kids_ui_voice_level(int percent);        /* 说话或录音的音量 0~100，驱动嘴巴和声波 */
 void kids_ui_story_progress(int permille);    /* 故事进度 0~1000，月亮随之变圆 */
 void kids_ui_media_ended(void);
+const lv_image_dsc_t *kids_ui_blank_cover(void);   /* 没有封面时用的默认图 */
 
 void kids_ui_set(kids_setting_t id, int value);
 /* 给大人看的文字：配网步骤、激活码。传 NULL 关闭。字体由宿主提供，要包含这些字。 */
