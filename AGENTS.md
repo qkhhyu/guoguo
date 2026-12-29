@@ -14,6 +14,7 @@
 
 - **静音。** 2026-12-29 起不做出声测试。固件由 `firmware/board/config.h` 的 `GUOGUO_QUIET` 控制，预览网页默认关声音，跑浏览器要加 `--mute-audio`。用户说可以出声之前不要改。
 - **烧录前必须问。** 板子的原厂固件已备份在 `backup/`（不进 git，里面有 Wi-Fi 密码），怎么还原见下面。
+- **仓库是公开的。** https://github.com/qkhhyu/guoguo 谁都能看。板子的 MAC 地址、Wi-Fi、孩子说过的话和家人的信息，不写进文件，也不写进提交消息。
 - **提交消息。** 只写一句中文，格式像 `feat(ui): 配网提示不再挡住孩子玩`，不写任何和 Claude 有关的内容。
 
 ## 改界面
@@ -34,7 +35,7 @@
 烧录和还原都用 ESP-IDF 自带的 esptool，端口以实际为准：
 
 - 烧录：在 `.deps/xiaozhi/build` 里运行 `python -m esptool --chip esp32s3 -p COM27 write-flash "@flash_args"`。不要烧 `merged-binary.bin`，它会清掉 Wi-Fi 和家长设置。
-- 还原原厂：`python -m esptool --chip esp32s3 -p COM27 write-flash 0x0 backup/original-*-20261229.bin`。
+- 还原原厂：在项目根目录用 Git Bash 运行 `python -m esptool --chip esp32s3 -p COM27 write-flash 0x0 backup/original-*-20261229.bin`。星号是板子的 MAC 地址，小智云端靠它认设备，所以不写出来。
 
 依赖都在 `.deps/`，缺了运行 `bash tools/setup.sh`。ESP-IDF 6.1.1 在 `E:\Espressif`，换位置用环境变量 `GUOGUO_IDF` 和 `GUOGUO_IDF_TOOLS`。
 
