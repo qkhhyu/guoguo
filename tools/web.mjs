@@ -201,6 +201,14 @@ try {
     await b.size(w, 640, true); await wait(150);
     ok(`${w} 像素宽的手机上不会左右晃，按钮都够大`, await b.js(`document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('button, .pick')].filter(e => e.offsetParent).every(e => e.offsetHeight >= 44 && e.offsetWidth >= 44)`));
   }
+
+  // 手机拍的大照片（3024×4032），画满细条纹，缩小以后每个屏幕点 0.35 条。浏览器自己一步缩小只剩一半多，会发糊
+  const fine = 2 * Math.PI * 0.35, stripes = await jpeg(3024, 4032, `for (let x = 0; x < 3024; x++) { const v = Math.round(128 + 100 * Math.sin(${fine} * x * 360 / 3024)); g.fillStyle = \`rgb(\${v},\${v},\${v})\`; g.fillRect(x, 0, 1, 4032); }`);
+  const had = new Set(names()); await b.files('#add2', [file('大照片.jpg', stripes)]); await wait(60); await settled();
+  const row = await colors(names().find(n => !had.has(n)), Array.from({ length: 200 }, (_, i) => [80 + i, 180]));
+  const wave = row.slice(0, 200).reduce(([c, s], [v], i) => [c + (v - 128) * Math.cos(fine * i), s + (v - 128) * Math.sin(fine * i)], [0, 0]), left = Math.hypot(...wave) / 100 / 100;
+  ok('手机拍的大照片缩小以后，细的地方还清楚', left > 0.85, `细条纹留下 ${(left * 100).toFixed(0)}%`);
+
   t.server.closeAllConnections(); await new Promise(r => t.server.close(r));
   await b.files('#add2', [sample.art[0]]); await wait(60); await settled();
   ok('玩具关掉了，请大人回去看看', (await bar()).includes('断开了'), await bar());

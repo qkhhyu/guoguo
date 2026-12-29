@@ -29,7 +29,7 @@ def round_jpeg(src, dst):
     ImageDraw.Draw(mask).ellipse((0, 0, 719, 719), fill=255)
     out = Image.new('RGB', (360, 360))
     out.paste(im, mask=mask.resize((360, 360), Image.LANCZOS))
-    out.save(dst, 'JPEG', quality=86, subsampling='4:2:0', progressive=False)
+    out.save(dst, 'JPEG', quality=92, subsampling='4:2:0', progressive=False)
 
 
 def main():

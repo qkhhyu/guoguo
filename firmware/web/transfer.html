@@ -271,18 +271,37 @@ async function toStory(file) {
   for (let i = 0; i < n; i++) { let v = 0; for (const p of parts) v += p[i]; out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v / parts.length)) * 32767, true); }
   return { type: '.wav', blob: new Blob([out]), cover };
 }
+// 把照片缩小、裁圆。浏览器一步缩到 360 会把大照片缩糊，手机拍的 3000 点左右的最严重，所以最后这一段自己缩
+const sinc = (x) => x ? Math.sin(Math.PI * x) / (Math.PI * x) : 1;
+function squeeze(from, n, lines, to) {      // 每行 n 个点缩成 to 个，顺便横竖对调。做两遍，整张就缩好了
+  const step = n / to, reach = 3 * step, out = new Float32Array(lines * to * 4);
+  for (let i = 0; i < to; i++) {
+    const mid = (i + .5) * step - .5, a = Math.max(0, Math.ceil(mid - reach)), b = Math.min(n - 1, Math.floor(mid + reach)), w = [];
+    for (let k = a; k <= b; k++) { const x = (k - mid) / step; w.push(sinc(x) * sinc(x / 3)); }
+    const sum = w.reduce((p, q) => p + q);
+    for (let y = 0; y < lines; y++) {
+      let R = 0, G = 0, B = 0;
+      for (let k = a, p = (y * n + a) * 4; k <= b; k++, p += 4) { const q = w[k - a]; R += from[p] * q; G += from[p + 1] * q; B += from[p + 2] * q; }
+      out.set([R / sum, G / sum, B / sum, 255], (i * lines + y) * 4);
+    }
+  }
+  return out;
+}
 async function round(file) {
   const img = new Image(), link = URL.createObjectURL(file);
   img.src = link;
   try { await img.decode(); } catch { throw new Error(`“${file.name || '封面'}”打不开，换成 jpg 再试。`); }
-  const S = 360, k = Math.max(S / img.naturalWidth, S / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k, cv = make('canvas', { width: S, height: S }), g = cv.getContext('2d');
-  g.fillRect(0, 0, S, S);
-  g.arc(S / 2, S / 2, S / 2, 0, 7); g.clip();
-  g.fillStyle = '#fff'; g.fillRect(0, 0, S, S);
-  g.imageSmoothingQuality = 'high';
-  g.drawImage(img, (S - w) / 2, (S - h) * 0.42, w, h);      // 人脸通常偏上
+  const S = 360, W = img.naturalWidth, H = img.naturalHeight, side = Math.min(W, H), n = Math.max(S, Math.min(side, S * 4)), k = n / side;
+  const paper = (size) => make('canvas', { width: size, height: size }).getContext('2d'), big = paper(n), g = paper(S);
+  big.fillStyle = '#fff'; big.fillRect(0, 0, n, n);
+  big.imageSmoothingQuality = 'high';
+  big.drawImage(img, (n - W * k) / 2, (n - H * k) * 0.42, W * k, H * k);      // 人脸通常偏上
   URL.revokeObjectURL(link);
-  return new Promise(r => cv.toBlob(r, 'image/jpeg', 0.86));
+  const px = squeeze(squeeze(big.getImageData(0, 0, n, n).data, n, n, S), n, S, S);
+  g.putImageData(new ImageData(new Uint8ClampedArray(px), S), 0, 0);
+  g.globalCompositeOperation = 'destination-in'; g.arc(S / 2, S / 2, S / 2, 0, 7); g.fill();
+  g.globalCompositeOperation = 'destination-over'; g.fillRect(0, 0, S, S);      // 圆外面是黑的
+  return new Promise(r => g.canvas.toBlob(r, 'image/jpeg', 0.92));
 }
 
 /* ---------- 添加 ---------- */
