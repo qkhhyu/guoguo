@@ -90,7 +90,7 @@ function say(text){
 }
 
 let ex,mood=0,turn=0,bed=false,done=false,kind=0,off=false;
-const NAMES=['小草莓','小柿子','小兔子'],MAIN=['#F2505E','#F5822A','#5FA544'],ABOUT=['红红的，甜甜的','圆圆的，甜甜的','耳朵长长的，最爱吃胡萝卜'],who=()=>NAMES[kind],other=()=>(kind+1)%NAMES.length;
+const NAMES=['小草莓','小柿子','小兔子'],MAIN=['#F2505E','#F5822A','#FF8FA6'],ABOUT=['红红的，甜甜的','圆圆的，甜甜的','耳朵长长的，最爱吃胡萝卜'],who=()=>NAMES[kind],other=()=>(kind+1)%NAMES.length;
 const str=p=>{const m=new Uint8Array(ex.memory.buffer);let e=p;while(m[e])e++;return new TextDecoder().decode(m.subarray(p,e))};
 const setMood=m=>{mood=m;ex.ui_voice(m)};
 

@@ -1,5 +1,5 @@
 /* 小伙伴：整块屏幕就是它的脸。五官用基本图形实时画，不用成套的表情动图，省空间也省重绘。
- * 小兔子的鼻子画在图里，在眼睛下面 20 像素；改 face_y 时要一起改图。 */
+ * 小兔子的鼻子、胡萝卜和爪子画在图里，位置跟着 theme.c 的 face_y 走，改了要一起改图。 */
 #include "ui_internal.h"
 
 #define SEEDS 24
@@ -9,8 +9,9 @@ enum { EAR_REST, EAR_UP, EAR_DOWN };
 
 typedef struct {
     const theme_t *th;                      /* 创建时的角色。换角色后，旧的脸在转场盖住之前还会动几下 */
-    lv_obj_t *root, *leaf, *ear[2], *eye[2], *glint[2], *joy[2], *shut[2], *smile, *mouth, *tongue, *cheek[2], *seed[SEEDS], *zzz[2];
+    lv_obj_t *root, *leaf, *ear[2], *cap, *eye[2], *glint[2], *spark[2], *joy[2], *shut[2], *smile[2], *mouth, *tongue, *teeth, *cheek[2], *seed[SEEDS], *zzz[2];
     int fx, fy, ex, leaf_y, ear_y;          /* 脸中心、眼距、叶子高度、耳根高度 */
+    int zx, zy;                             /* 打呼噜的 z 从哪里冒出来 */
     int t, blink, blink_in, look_in, giggle, flick;
     float gx, gy, tx, ty, lv;               /* 当前视线、目标视线、平滑后的音量 */
 } friend_t;
@@ -19,14 +20,14 @@ static friend_t *active;    /* 最近创建的那个，用于响应触摸 */
 
 static void place(friend_t *f, lv_obj_t *o, int dx, int dy, int w, int h) { ui_center(o, f->fx + dx, f->fy + dy, w, h); }
 
-/* 换耳朵的姿势。耳根在图里的位置：竖着 (60, 108)，垂下 (108, 38)，右耳左右对称 */
+/* 换耳朵的姿势，耳根不动 */
 static void ear_pose(friend_t *f, int i, int pose)
 {
-    const lv_image_dsc_t *im = art(f->th->ear[pose][i]);
+    const ear_t *e = &f->th->ear[pose][i];
+    const lv_image_dsc_t *im = art(e->img);
     if (lv_image_get_src(f->ear[i]) == im) return;
-    const int x = pose == EAR_DOWN ? 108 : 60, y = pose == EAR_DOWN ? 38 : 108;
     lv_image_set_src(f->ear[i], im);
-    lv_obj_set_pos(f->ear[i], i ? f->fx + f->th->ear_x + x - im->header.w : f->fx - f->th->ear_x - x, f->ear_y - y);
+    lv_obj_set_pos(f->ear[i], f->fx + (i ? 1 : -1) * f->th->ear_x - e->x, f->ear_y - e->y);
 }
 
 static void tick(lv_timer_t *tm)
@@ -55,7 +56,8 @@ static void tick(lv_timer_t *tm)
     const int open = OPEN[f->blink];
     if (f->blink) f->blink--;
 
-    const int eh = (listen ? 60 : 52) * open / 100, ew = listen ? 44 : 40;
+    const int big = f->th->bunny ? 8 : 0;
+    const int eh = ((listen ? 60 : 52) + big / 2) * open / 100, ew = (listen ? 44 : 40) + big;
     const int gx = (int)f->gx, gy = (int)f->gy;
     for (int i = 0; i < 2; i++) {
         const int side = i ? 1 : -1;
@@ -64,6 +66,7 @@ static void tick(lv_timer_t *tm)
         ui_show(f->shut[i], sleepy);
         place(f, f->eye[i], side * f->ex + gx, gy, ew, LV_MAX(eh, 7));
         ui_show(f->glint[i], open > 50);
+        if (f->spark[i]) ui_show(f->spark[i], open > 50);
         lv_obj_set_y(f->cheek[i], f->fy + 18 - (happy ? 6 : 0));
     }
 
@@ -72,10 +75,11 @@ static void tick(lv_timer_t *tm)
     const int mw = happy ? 60 : think ? 18 : 40 + lvl / 6, mh = happy ? 38 : think ? 16 : 10 + lvl * 34 / 100;
     const bool mouth_open = happy || think || (speak && lvl > 6);
     ui_show(f->mouth, mouth_open);
-    ui_show(f->smile, !mouth_open);
+    for (int i = 0; i < 2; i++) if (f->smile[i]) ui_show(f->smile[i], !mouth_open);
     if (mouth_open) {
         place(f, f->mouth, think ? 6 : 0, 36 + mh / 4, mw, mh);
         ui_center(f->tongue, mw / 2, mh, mw * 6 / 10, mh * 7 / 10);
+        if (f->teeth) { ui_show(f->teeth, mh > 20); ui_center(f->teeth, mw / 2, 3, 18, 14); }
     }
 
     /* 叶子：听和高兴时翘起来，困了耷拉下来 */
@@ -91,6 +95,7 @@ static void tick(lv_timer_t *tm)
         const bool up = listen || (happy ? (f->t / 5) % 2 == 0 : f->flick < 5 || (f->flick >= 9 && f->flick < 14));
         ear_pose(f, 0, sleepy ? EAR_DOWN : up ? EAR_UP : EAR_REST);
         ear_pose(f, 1, sleepy ? EAR_DOWN : listen || happy ? EAR_UP : EAR_REST);
+        if (f->cap) ui_show(f->cap, !sleepy);      /* 垂下的耳朵在头发前面 */
     }
 
     /* 屏幕边上一圈种子：听的时候跟着声音跳，想的时候绕圈跑 */
@@ -114,7 +119,7 @@ static void tick(lv_timer_t *tm)
     for (int i = 0; i < 2; i++) {
         const int phase = (f->t + i * 38) % 76;
         ui_show(f->zzz[i], sleepy && phase < 60);
-        if (sleepy) lv_obj_set_pos(f->zzz[i], f->fx + 82 + phase / 3, f->fy - 44 - phase / 2);
+        if (sleepy) lv_obj_set_pos(f->zzz[i], f->fx + f->zx + phase / 3, f->fy - f->zy - phase / 2);
     }
 }
 
@@ -127,8 +132,9 @@ static void on_delete(lv_event_t *e)
     lv_free(f);
 }
 
-/* 晚上：没有单独画夜景图的角色，用这个颜色整张调暗 */
-#define DUSK 0x262054
+/* 晚上的月光：给没有夜景图的角色蒙一层淡淡的蓝 */
+#define DUSK 0x4450A8
+#define DUSK_OPA 64
 
 static void darken(lv_obj_t *img, uint32_t color, lv_opa_t opa)
 {
@@ -143,9 +149,22 @@ static void ears_create(friend_t *f, int y, bool night)
     f->flick = 60;
     for (int i = 0; i < 2; i++) {
         f->ear[i] = lv_image_create(f->root);
-        if (night && T->night == T->body) darken(f->ear[i], DUSK, LV_OPA_40);      /* 比脸亮一点，才看得出是垂着的耳朵 */
-        else if (night) darken(f->ear[i], 0x4A2470, LV_OPA_50);
+        if (night) darken(f->ear[i], T->night == ART_NONE ? DUSK : 0x4A2470, T->night == ART_NONE ? DUSK_OPA : LV_OPA_50);
     }
+}
+
+/* 没有夜景图的角色：在星空下盖着胡萝卜小被子睡觉。头用探头那张图，不另外占空间 */
+static void tuck_in(friend_t *f)
+{
+    const lv_image_dsc_t *head = art(T->peek);
+    const int y = 170 + T->face_y - T->peek_y, edge = y + (int)head->header.h - 4;      /* 被子边，盖住图的下沿 */
+    ui_img(f->root, art(ART_BG_NIGHT), 0, 0);
+    darken(ui_img(f->root, head, 30, y), DUSK, DUSK_OPA);
+    lv_obj_set_style_radius(ui_dot(f->root, MID, edge + 90, 340, 180, 0x5C6BC8), 70, 0);
+    ui_dot(f->root, MID, edge + 15, 326, 30, 0xC7CFF5);
+    static const lv_point_t CARROTS[] = {{104, 54}, {142, 48}, {218, 48}, {256, 54}};
+    for (int i = 0; i < 4; i++) darken(ui_img(f->root, art(ART_CARROT), CARROTS[i].x - 20, edge + CARROTS[i].y - 20), DUSK, DUSK_OPA);
+    if (T->bunny) for (int i = 0; i < 2; i++) darken(ui_img(f->root, art(ART_BUNNY_PAW), (i ? 250 : 110) - 30, edge + 10 - 24), DUSK, DUSK_OPA);
 }
 
 lv_obj_t *friend_create(lv_obj_t *parent, bool peek)
@@ -153,36 +172,46 @@ lv_obj_t *friend_create(lv_obj_t *parent, bool peek)
     friend_t *f = lv_calloc(1, sizeof(*f));
     f->th = T;
     f->root = ui_layer(parent, 0, 0, SCR, SCR);
-    const bool night = !peek && (S.bedtime || S.time_up);
-    const uint32_t line = night ? 0xFFD9B0 : INK;
-    f->fx = MID;
+    const bool night = !peek && (S.bedtime || S.time_up), tucked = night && T->night == ART_NONE;
+    const uint32_t line = night && !tucked ? 0xFFD9B0 : INK;      /* 夜景图的脸是暗的，要用亮线条 */
+    f->fx = MID; f->zx = tucked ? 108 : 82; f->zy = tucked ? 104 : 44;
     if (peek) {
         ears_create(f, T->ear_peek_y, night);      /* 探头时耳朵在脑袋后面 */
         ui_img(f->root, art(T->peek), 30, 170);
-        f->fy = 170 + 116; f->ex = 54; f->leaf_y = 158;
+        f->fy = T->peek_y; f->ex = 54; f->leaf_y = 158;
     } else {
-        lv_obj_t *body = ui_img(f->root, art(night ? T->night : T->body), 0, 0);
-        if (night && T->night == T->body) darken(body, DUSK, LV_OPA_60);
+        if (tucked) tuck_in(f);
+        else ui_img(f->root, art(night ? T->night : T->body), 0, 0);
         f->fy = T->face_y; f->ex = 60; f->leaf_y = -18;
     }
     for (int i = 0; i < 2; i++) {
         const int side = i ? 1 : -1;
-        f->cheek[i] = ui_img(f->root, art(T->cheek), f->fx + side * (f->ex + 40) - 30, 0);
-        if (night) lv_obj_set_style_opa(f->cheek[i], LV_OPA_50, 0);
+        f->cheek[i] = ui_img(f->root, art(T->cheek), f->fx + side * (f->ex + (T->bunny ? 32 : 40)) - 30, 0);
+        if (night && !tucked) lv_obj_set_style_opa(f->cheek[i], LV_OPA_50, 0);
         f->eye[i] = ui_dot(f->root, 0, 0, 40, 52, INK);
-        f->glint[i] = ui_dot(f->eye[i], 14, 15, 13, 15, 0xFFFFFF);
+        f->glint[i] = T->bunny ? ui_dot(f->eye[i], 17, 18, 18, 20, 0xFFFFFF) : ui_dot(f->eye[i], 14, 15, 13, 15, 0xFFFFFF);
+        if (T->bunny) f->spark[i] = ui_dot(f->eye[i], 33, 40, 9, 9, 0xFFFFFF);
         f->joy[i] = ui_ring(f->root, f->fx + side * f->ex, f->fy + 10, 52, 10, 205, 335, line);
         f->shut[i] = ui_ring(f->root, f->fx + side * f->ex, f->fy - 10, 52, 9, 30, 150, line);
     }
-    f->smile = ui_ring(f->root, f->fx, f->fy + 20, 48, 9, 30, 150, line);
+    if (T->bunny) for (int i = 0; i < 2; i++) f->smile[i] = ui_ring(f->root, f->fx + (i ? 11 : -11), f->fy + 29, 28, 6, 0, 180, line);
+    else f->smile[0] = ui_ring(f->root, f->fx, f->fy + 20, 48, 9, 30, 150, line);
     f->mouth = ui_dot(f->root, 0, 0, 40, 20, T->mouth);
     lv_obj_set_style_clip_corner(f->mouth, true, 0);
     f->tongue = ui_dot(f->mouth, 0, 0, 20, 10, T->tongue);
+    if (T->bunny) {
+        f->teeth = ui_dot(f->mouth, 0, 0, 18, 14, 0xFFFFFF);
+        lv_obj_set_style_radius(f->teeth, 4, 0);
+    }
     if (T->leaf != ART_NONE) {
         f->leaf = ui_img(f->root, art(T->leaf), f->fx - 120, f->leaf_y);
         if (night) darken(f->leaf, 0x241B48, LV_OPA_50);
     }
     if (!peek) ears_create(f, T->ear_y, night);
+    if (!peek && T->cap != ART_NONE) {
+        f->cap = ui_img(f->root, art(T->cap), 96, 88);
+        if (night) darken(f->cap, DUSK, DUSK_OPA);
+    }
     for (int i = 0; i < SEEDS; i++) f->seed[i] = ui_dot(f->root, 0, 0, 7, 7, T->seed);
     for (int i = 0; i < 2; i++) {
         f->zzz[i] = lv_label_create(f->root);

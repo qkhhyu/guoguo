@@ -66,14 +66,18 @@ void pager_goto(lv_obj_t *pager, int index);
 /* 角色主题 */
 #define THEME_COUNT 3
 #define ART_NONE ART_COUNT
+typedef struct { art_id_t img; int16_t x, y; } ear_t;      /* 一只耳朵的图，以及耳根在图里的位置 */
 typedef struct {
     const char *id, *name, *hello;
     uint32_t main, seed, mouth, tongue;
     art_id_t body, peek, cheek, button, mini, pick;
-    art_id_t night;                                 /* 和 body 相同时，由程序把 body 调暗 */
+    art_id_t night;                                 /* 夜景。没有就是 ART_NONE，由程序用现成的图拼一个：星空下盖着小被子 */
     art_id_t leaf, leaf_up, leaf_down;              /* 头顶的叶子，没有就是 ART_NONE */
-    const art_id_t (*ear)[2];                       /* 耳朵：平时、竖起、垂下，各分左右。没有就是 NULL */
-    int16_t face_y, ear_x, ear_y, ear_peek_y;       /* 眼睛的高度；耳根离中线多远、多高，探头时多高 */
+    const ear_t (*ear)[2];                          /* 耳朵：平时、竖起、垂下，各分左右。没有就是 NULL */
+    art_id_t cap;                                   /* 盖住耳根的头发，叠在 (96, 88)。没有就是 ART_NONE */
+    int16_t face_y, peek_y;                         /* 眼睛的高度：整屏时，探头时 */
+    int16_t ear_x, ear_y, ear_peek_y;               /* 耳根离中线多远、多高，探头时多高 */
+    bool bunny;                                     /* 兔子的五官：眼睛更大更亮、三瓣嘴、门牙 */
 } theme_t;
 extern const theme_t THEMES[THEME_COUNT];
 extern const theme_t *T;            /* 当前角色 */

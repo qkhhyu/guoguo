@@ -1,17 +1,14 @@
 // 示例内容：只给电脑预览用。真机上换成 SD 卡里的故事封面、家庭照片和动画。
 import { C, lin, rad, star, cloud, calyx, face } from './palette.mjs';
+import { bunny } from './bunny.mjs';
 
 const rabbit = `<defs>${lin('s', '#1B3A5E', '#3F7C8C')}${rad('g', [[0, '#FFE9A8', 0.95], [1, '#FFC65A', 0]], 0.5, 0.5, 0.5)}</defs><rect width="360" height="360" fill="url(#s)"/>
   ${star(70, 92, 6, '#FFE9B0')}${star(292, 74, 7, '#FFE9B0', 12)}${star(236, 34, 4.5, '#CDE6F2')}${star(112, 44, 4.5, '#CDE6F2')}
   <path d="M0 262Q96 196 200 240T360 226V360H0Z" fill="#23594F"/><path d="M0 300Q120 246 240 286T360 276V360H0Z" fill="#2F7A5A"/>
-  <circle cx="252" cy="196" r="88" fill="url(#g)"/>
-  <path d="M206 168C216 156 232 152 246 156" fill="none" stroke="${C.woodDark}" stroke-width="6" stroke-linecap="round"/>
-  <ellipse cx="252" cy="196" rx="36" ry="38" fill="#FFD45E"/><path d="M252 234A36 38 0 0 0 287 188C284 210 262 224 228 224Q238 234 252 234Z" fill="#F0A93A"/><rect x="238" y="152" width="28" height="9" rx="4" fill="${C.woodDark}"/><rect x="240" y="231" width="24" height="8" rx="4" fill="${C.woodDark}"/>
-  <ellipse cx="128" cy="86" rx="16" ry="50" transform="rotate(-9 128 86)" fill="#FFF7EA"/><ellipse cx="172" cy="84" rx="16" ry="50" transform="rotate(12 172 84)" fill="#EADCCB"/>
-  <ellipse cx="128" cy="92" rx="7" ry="34" transform="rotate(-9 128 92)" fill="#F7A9A0"/><ellipse cx="172" cy="90" rx="7" ry="34" transform="rotate(12 172 90)" fill="#EB958D"/>
-  <ellipse cx="146" cy="268" rx="58" ry="62" fill="#FFF7EA"/><path d="M146 330A58 62 0 0 0 203 256C196 296 160 312 112 306Q128 330 146 330Z" fill="#E4D3C0"/>
-  <ellipse cx="148" cy="168" rx="62" ry="54" fill="#FFF7EA"/><path d="M196 238Q214 214 212 176" fill="none" stroke="#FFF7EA" stroke-width="22" stroke-linecap="round"/>
-  ${face(154, 166, 1.15, { cheeks: '#FF8F86' })}`;
+  <circle cx="268" cy="196" r="88" fill="url(#g)"/>
+  <path d="M364 96C330 104 296 116 268 140" fill="none" stroke="${C.woodDark}" stroke-width="9" stroke-linecap="round"/><path d="M268 140V152" stroke="${C.woodDark}" stroke-width="4"/>
+  <ellipse cx="268" cy="196" rx="36" ry="38" fill="#FFD45E"/><path d="M268 234A36 38 0 0 0 303 188C300 210 278 224 244 224Q254 234 268 234Z" fill="#F0A93A"/><rect x="254" y="152" width="28" height="9" rx="4" fill="${C.woodDark}"/><rect x="256" y="231" width="24" height="8" rx="4" fill="${C.woodDark}"/>
+  ${bunny(130, 338, 1.42)}`;
 
 const pig = `<defs>${lin('s', '#FFD98A', '#FFF0CF')}</defs><rect width="360" height="360" fill="url(#s)"/><circle cx="70" cy="86" r="30" fill="#FFF7DE"/>${cloud(224, 74, 0.9, '#fff')}
   <path d="M62 132L180 36L298 132Z" fill="#B53A32"/><path d="M180 36L298 132H240L150 60Z" fill="#8E2A28"/>

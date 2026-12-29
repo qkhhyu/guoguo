@@ -55,6 +55,8 @@ function pack(file, list) {
 }
 const off = pack('build/art.bin', images), ui = pack('build/art-ui.bin', images.slice(0, UI_ART.length));      // 后者上板，不含示例图
 
+if (ui > 6 * 1048576) throw new Error(`界面图包 ${(ui / 1048576).toFixed(2)} MB，超过板子上 6 MB 的分区，要先删掉或缩小一些图`);
+
 const ids = `/* 由 tools/art.mjs 生成，不要手改 */\n#pragma once\ntypedef enum {\n${images.map(m => `    ART_${m.name.toUpperCase()},`).join('\n')}\n    ART_COUNT,\n    ART_UI_COUNT = ${UI_ART.length}\n} art_id_t;\n`;
 const idFile = new URL('ui/art_ids.h', root);
 if (!existsSync(idFile) || readFileSync(idFile, 'utf8') !== ids) writeFileSync(idFile, ids);
