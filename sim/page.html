@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>果果圆屏原型</title>
+<meta name="claude:search" content="一个给幼儿用的圆屏 AI 玩具界面原型，可以直接点和滑。屏幕是一颗会说话的小草莓，也能换成小柿子。左右滑动会变成月亮、皮球、镜头和小剧场，分别打开故事、戳泡泡游戏、相册和动画。旁边的按钮可以代替孩子说话。画面是蓝天下的藤蔓上挂着一台圆形设备。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chiron+GoRound+TC:wght@500;800&display=swap">
+<style>
+:root{color-scheme:light dark;--sky:light-dark(#9AD5F1,#1C2558);--ink:light-dark(#3A1D10,#FFF1D6);--chip:light-dark(#fff,#33427F);--cloud:light-dark(#fff,#2C3A78);--main:#F2505E;--wood:light-dark(#6E4023,#3D2536);--leaf:light-dark(#5E8C3A,#3B5B4A);--leaf2:light-dark(#E07A2C,#7A4358)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--sky);color:var(--ink);font:16px/1.65 "PingFang SC","Microsoft YaHei",sans-serif;overflow-x:clip}
+main{position:relative;min-height:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,420px);column-gap:clamp(24px,5vw,80px);align-items:center;max-width:1120px;margin:auto;padding:0 clamp(16px,4vw,48px) 32px}
+#tree{position:absolute;top:0;left:50%;width:1500px;transform:translateX(-50%);pointer-events:none;z-index:1}
+.stage{position:relative;display:flex;justify-content:center;padding-top:150px}
+.cord{position:absolute;bottom:calc(100% - 172px);left:50%;width:5px;height:900px;margin-left:-2.5px;background:#C2313B;border-radius:3px}
+.dev{position:relative;width:min(428px,88vw);aspect-ratio:1;border-radius:50%;padding:4.2%;background:conic-gradient(from 210deg,#f4f6f8,#aeb6c0,#eef1f4,#8f98a4,#f4f6f8,#b7bfc9,#f4f6f8);box-shadow:0 26px 0 -14px light-dark(#5BA9CE66,#0C113366)}
+.dev::before{content:"";position:absolute;top:-19px;left:50%;width:44px;height:34px;margin-left:-22px;border:8px solid #C4CBD4;border-radius:18px;z-index:-1}
+.dev>div{width:100%;height:100%;border-radius:50%;background:#050505;padding:2.6%}
+canvas{display:block;width:100%;height:100%;border-radius:50%;touch-action:none;cursor:pointer;outline-offset:8px}
+.panel{position:relative;padding-top:120px}
+h1,h2,button{font-family:"Chiron GoRound TC","PingFang SC","Microsoft YaHei",sans-serif}
+h1{font-size:clamp(32px,4.4vw,46px);font-weight:800;line-height:1.1;margin:0 0 10px}
+p{margin:0 0 18px;max-width:34em}
+h2{font-size:17px;font-weight:800;margin:22px 0 10px}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+button{font-size:16px;font-weight:500;color:inherit;border:0;border-radius:24px;min-height:46px;padding:8px 18px;background:var(--chip);cursor:pointer}
+.talk button{background:var(--main);color:#2B0A0E;font-weight:800}
+button[aria-pressed=true]{background:var(--ink);color:var(--sky)}
+button:focus-visible,canvas:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+#cap{min-height:3.2em;margin:0;font-size:18px;line-height:1.6}
+small{display:block;font-size:14px;margin-top:22px;max-width:36em}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr);padding-bottom:40px;align-content:start}.stage{padding-top:104px}.cord{bottom:calc(100% - 126px)}.panel{padding-top:34px}}
+</style>
+</head>
+<body>
+<main>
+<svg id="tree" viewBox="0 0 1500 260" aria-hidden="true"></svg>
+<div class="stage"><i class="cord"></i><div class="dev"><div><canvas id="screen" width="360" height="360" tabindex="0" role="img" aria-label="圆屏玩具画面。左右方向键换页，回车键点击中间。"></canvas></div></div></div>
+<section class="panel">
+<h1>一颗会变身的圆</h1>
+<p>在圆屏上左右滑，点一下打开。每一页都会念出名字，不认字也能玩。</p>
+<p id="cap" aria-live="polite">正在叫醒小草莓……</p>
+<h2>替孩子对它说</h2>
+<div class="row talk" id="talk"></div>
+<h2>大人可以试试</h2>
+<div class="row"><button id="fruit">换成小柿子</button><button id="bed" aria-pressed="false">到睡觉时间了</button><button id="done" aria-pressed="false">今天玩够了</button><button id="net" aria-pressed="false">断网</button><button id="mute" aria-pressed="false">静音</button></div>
+<small>按住它头顶的叶子 1.5 秒，可以进入家长设置。画面由准备上板的同一份代码绘制；故事、照片和动画是示例，声音暂时由浏览器朗读，对话是预设的，没有接 AI。</small>
+</section>
+</main>
+<script>
+{
+const WASM='/*WASM*/',ART='/*ART*/';
+const $=id=>document.getElementById(id),cv=$('screen'),cap=$('cap'),wait=ms=>new Promise(r=>setTimeout(r,ms));
+
+// 藤蔓：草莓或柿子
+function tree(k){
+  const leaf=(x,y,r,s,c)=>`<path transform="translate(${x} ${y}) rotate(${r}) scale(${s})" d="M0 0C14-26 52-30 78 0C52 30 14 26 0 0Z" fill="var(--${c})"/>`;
+  const fruit=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})"><path d="M0-46V-20" stroke="var(--wood)" stroke-width="7"/><ellipse rx="40" ry="35" cy="12" fill="#F5822A"/><path d="M0 47A40 35 0 0 0 39 4C30 32 6 42-28 37Q-14 47 0 47Z" fill="#DB611B"/><path d="M0-24C-24-28-40-14-44 0C-26 6-12 0 0-8C12 0 26 6 44 0C40-14 24-28 0-24Z" fill="var(--leaf)"/></g>`;
+  const seed=(x,y)=>`<ellipse cx="${x}" cy="${y}" rx="3" ry="4.5" fill="#FFE08A"/>`;
+  const berry=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})"><path d="M0-52V-24" stroke="#4C8A39" stroke-width="6"/><path d="M0 52C-26 40-48 10-44-10C-40-28-16-32 0-26C16-32 40-28 44-10C48 10 26 40 0 52Z" fill="#F0414F"/><path d="M0 52C26 40 48 10 44-10C42-18 38-22 33-25C38 6 16 32-14 42Q-6 49 0 52Z" fill="#C31B38" opacity=".6"/>${seed(-22,-4)}${seed(0,2)}${seed(22,-4)}${seed(-12,20)}${seed(12,20)}${seed(0,36)}<path d="M0-30C-14-38-32-34-42-22C-28-20-22-20-14-22C-12-14-6-10 0-6C6-10 12-14 14-22C22-20 28-20 42-22C32-34 14-38 0-30Z" fill="#5FA544"/></g>`;
+  const flower=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})">${[0,72,144,216,288].map(a=>`<ellipse cy="-13" rx="10" ry="12.5" transform="rotate(${a})" fill="#fff"/>`).join('')}<circle r="8" fill="#FFC83D"/></g>`;
+  const pic=k?fruit:berry;$('tree').style.setProperty('--wood',k?'':'light-dark(#4C8A39,#2F5A3C)');$('tree').style.setProperty('--leaf2',k?'':'light-dark(#7DB85A,#46705A)');
+  const cloud=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})" fill="var(--cloud)"><circle r="22"/><circle cx="30" cy="-14" r="30"/><circle cx="66" cy="-2" r="25"/><rect x="-22" y="-2" width="112" height="25" rx="12"/></g>`;
+  $('tree').innerHTML=cloud(150,190,1.2)+cloud(700,120,.8)+
+  `<path d="M-20 34C240 6 420 58 700 40S1180-4 1520 46" fill="none" stroke="var(--wood)" stroke-width="22" stroke-linecap="round"/><path d="M930 36C980 46 1010 56 1040 76M330 34C380 62 392 80 402 104" fill="none" stroke="var(--wood)" stroke-width="10" stroke-linecap="round"/>`+
+  [[60,40,-24,1.1,'leaf'],[150,34,28,.9,'leaf2'],[250,30,-34,1,'leaf'],[404,104,40,.9,'leaf'],[420,46,-22,.8,'leaf2'],[560,46,34,1,'leaf'],[640,40,-38,.9,'leaf'],[846,36,24,1,'leaf2'],[1040,76,24,.8,'leaf2'],[1030,70,110,.6,'leaf'],[1140,20,-20,1,'leaf'],[1290,26,30,1.1,'leaf'],[1400,34,-30,.9,'leaf2']].map(a=>leaf(...a)).join('')+pic(300,118,.9)+pic(1290,92,.9)+(k?'':flower(470,52,.9)+flower(1100,34,.8)+flower(700,48,.7));
+}
+
+tree(0);
+
+// 声音：提示音现场合成，说话用浏览器朗读
+let ac,muted=false,level=0,speaking=0;
+const beep=(f0,f1,t,type='sine',v=.16,d=0)=>{if(!ac||muted)return;const o=ac.createOscillator(),g=ac.createGain(),n=ac.currentTime+d;o.type=type;o.frequency.setValueAtTime(f0,n);o.frequency.exponentialRampToValueAtTime(f1,n+t);g.gain.setValueAtTime(v,n);g.gain.exponentialRampToValueAtTime(.001,n+t);o.connect(g).connect(ac.destination);o.start(n);o.stop(n+t)};
+const SFX=[()=>beep(520,760,.1),()=>beep(300,460,.14,'triangle',.12),()=>beep(420,1300,.09),()=>{beep(880,900,.12);beep(1320,1330,.2,'sine',.14,.09)},()=>[523,659,784,1047].forEach((f,i)=>beep(f,f*1.01,.24,'triangle',.18,i*.12)),()=>beep(180,90,.5,'triangle',.1),()=>{beep(1800,900,.04,'square',.05);beep(1200,600,.05,'square',.05,.07)}];
+let voice;
+const pick=()=>{try{const v=speechSynthesis.getVoices().filter(v=>/^zh/i.test(v.lang));voice=v.find(v=>/xiaoyi|xiaoxiao|yaoyao|tingting|huihui/i.test(v.name))||v[0]}catch{}};
+pick();try{speechSynthesis.addEventListener('voiceschanged',pick)}catch{}
+function say(text){
+  const id=++speaking;
+  try{speechSynthesis.cancel()}catch{}
+  if(!text)return Promise.resolve();
+  cap.textContent=text;
+  const read=wait(500+text.length*170);
+  if(muted||!ac||!voice)return read;
+  return Promise.race([wait(1500+text.length*420),new Promise(r=>{const u=new SpeechSynthesisUtterance(text);u.lang='zh-CN';u.voice=voice;u.rate=.95;u.pitch=1.35;u.onend=r;u.onerror=()=>read.then(r);if(id===speaking)speechSynthesis.speak(u)})]);
+}
+
+let ex,mood=0,turn=0,bed=false,done=false,kind=0,off=false;
+const who=()=>kind?'小柿子':'小草莓';
+const str=p=>{const m=new Uint8Array(ex.memory.buffer);let e=p;while(m[e])e++;return new TextDecoder().decode(m.subarray(p,e))};
+const setMood=m=>{mood=m;ex.ui_voice(m)};
+
+const TALK=[['我想听故事','好呀，我们去找月亮听故事',1],['我要玩游戏','来吧，我们戳泡泡',2],['看看照片','咔嚓，照片在这里',3],['放动画片','小剧场要开演啦',4],['你叫什么名字',()=>`我叫${who()}，${kind?'圆圆的':'红红的'}，甜甜的，你呢？`,0]];
+async function converse(heard,reply,app){
+  if(typeof reply==='function')reply=reply();
+  if(off){turn++;setMood(0);return say('我现在连不上网，不能聊天。往左滑，听故事、玩游戏都可以')}
+  const t=++turn,on=()=>t===turn;
+  say('');cap.textContent='你：'+heard;
+  setMood(1);await wait(1300);if(!on())return;
+  setMood(2);await wait(900);if(!on())return;
+  if(done)[reply,app]=['我困啦，明天再玩吧',0];
+  else if(bed&&app>1)[reply,app]=['天黑啦，我们听故事好不好',1];
+  setMood(3);await say(reply);if(!on())return;
+  if(app){ex.ui_open(app);await wait(350);if(!on())return;setMood(0)}
+  else{setMood(4);await wait(1100);if(on())setMood(0)}
+}
+async function listen(){
+  const t=++turn;
+  await wait(700);if(t!==turn)return;
+  setMood(1);cap.textContent=who()+'在听。点下面的一句话，替孩子回答它。';
+  await wait(6000);if(t===turn)setMood(0);
+}
+
+const bytes=async s=>new Uint8Array(await new Response(new Blob([Uint8Array.from(atob(s),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+(async()=>{
+  const[w,a]=await Promise.all([bytes(WASM),bytes(ART)]);
+  const env={say:p=>{say(str(p))},sfx:i=>SFX[i]?.(),talk:()=>{listen()},log:p=>console.warn(str(p)),setting:(i,v)=>{if(i===3)fruitChanged(v)}};
+  ex=(await WebAssembly.instantiate(w,{env,wasi_snapshot_preview1:new Proxy({},{get:(_,k)=>k==='proc_exit'?()=>{throw new Error('界面程序中止')}:()=>0})})).instance.exports;
+  ex._initialize?.();
+  const p=ex.ui_alloc(a.length);new Uint8Array(ex.memory.buffer).set(a,p);
+  ex.ui_boot(p,(Math.random()*4e9)>>>0);
+  const ctx=cv.getContext('2d'),im=ctx.createImageData(360,360),out=new Uint32Array(im.data.buffer),lut=new Uint32Array(65536);
+  for(let v=0;v<65536;v++)lut[v]=0xff000000|((v&31)*255/31|0)<<16|((v>>5&63)*255/63|0)<<8|((v>>11)*255/31|0);
+  let last=performance.now(),k=0;
+  const frame=now=>{
+    const ms=Math.min(60,Math.round(now-last));
+    if(ms>0){
+      last=now;k+=ms;
+      if(mood===1||mood===3)level+=((Math.abs(Math.sin(k/97)*Math.sin(k/41))*90+10)-level)*.5;else level=0;
+      ex.ui_level(level|0);
+      if(ex.ui_step(ms)){const f=new Uint16Array(ex.memory.buffer,ex.ui_fb(),129600);for(let i=0;i<129600;i++)out[i]=lut[f[i]];ctx.putImageData(im,0,0)}
+    }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+  cap.textContent=who()+'醒啦，摸摸它吧。';
+  $('talk').innerHTML=TALK.map((x,i)=>`<button id="talk-${i}">${x[0]}</button>`).join('');
+  TALK.forEach((x,i)=>$('talk-'+i).onclick=()=>converse(...x));
+})().catch(e=>{cap.textContent='预览没能启动：'+e.message});
+
+addEventListener('pointerdown',()=>{try{ac??=new AudioContext();ac.resume()}catch{}},true);
+const at=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*360/r.width|0,(e.clientY-r.top)*360/r.height|0].map(v=>Math.max(0,Math.min(359,v)))};
+let held=false;
+cv.onpointerdown=e=>{if(!ex)return;held=true;cv.setPointerCapture(e.pointerId);ex.ui_touch(...at(e),1)};
+cv.onpointermove=e=>{if(held)ex.ui_touch(...at(e),1)};
+cv.onpointerup=cv.onpointercancel=e=>{if(held){held=false;ex.ui_touch(...at(e),0)}};
+const drag=async dx=>{for(let i=0;i<=6;i++){ex.ui_touch(180-dx/2+dx*i/6,180,1);await wait(25)}ex.ui_touch(180+dx/2,180,0)};
+cv.onkeydown=async e=>{if(!ex)return;if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();drag(e.key==='ArrowRight'?-200:200)}else if(e.key==='Enter'||e.key===' '){e.preventDefault();ex.ui_touch(180,180,1);await wait(80);ex.ui_touch(180,180,0)}};
+const flip=(b,v)=>b.setAttribute('aria-pressed',v);
+$('bed').onclick=e=>{if(!ex)return;turn++;setMood(0);bed=!bed;flip(e.currentTarget,bed);ex.ui_bedtime(+bed);say(bed?`天黑啦，${who()}也困了。`:'天亮啦，早上好！')};
+function fruitChanged(v){kind=v;tree(v);document.documentElement.style.setProperty('--main',v?'#F5822A':'#F2505E');$('fruit').textContent=v?'换成小草莓':'换成小柿子'}
+$('fruit').onclick=()=>{if(!ex)return;turn++;setMood(0);ex.ui_theme(kind?0:1);setTimeout(()=>say(`你好呀，我是${who()}`),700)};
+$('net').onclick=e=>{if(!ex)return;off=!off;flip(e.currentTarget,off);ex.ui_offline(+off);cap.textContent=off?'网断了。点一下它，看它怎么说。':'网络恢复了。'};
+$('done').onclick=e=>{if(!ex)return;turn++;setMood(0);done=!done;flip(e.currentTarget,done);ex.ui_time_up(+done);if(!done)say('又可以一起玩啦！')};
+$('mute').onclick=e=>{muted=!muted;flip(e.currentTarget,muted);if(muted)try{speechSynthesis.cancel()}catch{}};
+}
+</script>
+</body>
+</html>

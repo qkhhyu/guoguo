@@ -1,0 +1,297 @@
+/* 应用切换、转场、对话浮层和通用小工具 */
+#include <string.h>
+#include "ui_internal.h"
+
+const kids_host_t *H;
+ui_state_t S = {.set = {60, 40, 20 * 60 + 30, 0}};
+
+static lv_image_dsc_t *art_table;
+static const app_def_t *const APPS[] = {&APP_HOME, &APP_STORY, &APP_GAME, &APP_ALBUM, &APP_SHOW, &APP_PARENT};
+static const app_def_t *cur, *next;
+static lv_obj_t *root, *iris, *peek, *notice;
+static void (*iris_mid)(void);
+
+/* ---------- 图片 ---------- */
+typedef struct { uint16_t w, h; uint8_t alpha, pad[3]; uint32_t off, size; } art_entry_t;
+
+static bool art_bind(const uint8_t *bin)
+{
+    uint32_t n;
+    memcpy(&n, bin + 4, 4);
+    if (memcmp(bin, "ART1", 4) != 0 || (n != ART_UI_COUNT && n != ART_COUNT)) return false;      /* 板子上的图包不含示例图 */
+    art_table = lv_calloc(n, sizeof(*art_table));
+    const art_entry_t *e = (const art_entry_t *)(bin + 8);
+    for (uint32_t i = 0; i < n; i++, e++) {
+        art_table[i] = (lv_image_dsc_t){
+            .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = e->alpha ? LV_COLOR_FORMAT_RGB565A8 : LV_COLOR_FORMAT_RGB565,
+                       .w = e->w, .h = e->h, .stride = e->w * 2},
+            .data = bin + e->off, .data_size = e->size};
+    }
+    return true;
+}
+
+const lv_image_dsc_t *art(art_id_t id) { return &art_table[id]; }
+
+/* ---------- 小工具 ---------- */
+lv_obj_t *ui_layer(lv_obj_t *parent, int x, int y, int w, int h)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_pos(o, x, y);
+    lv_obj_set_size(o, w, h);
+    return o;
+}
+
+void ui_center(lv_obj_t *o, int cx, int cy, int w, int h)
+{
+    lv_obj_set_pos(o, cx - w / 2, cy - h / 2);
+    lv_obj_set_size(o, w, h);
+}
+
+lv_obj_t *ui_dot(lv_obj_t *parent, int cx, int cy, int w, int h, uint32_t color)
+{
+    lv_obj_t *o = ui_layer(parent, cx - w / 2, cy - h / 2, w, h);
+    lv_obj_set_style_radius(o, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(o, lv_color_hex(color), 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    return o;
+}
+
+lv_obj_t *ui_img(lv_obj_t *parent, const lv_image_dsc_t *src, int x, int y)
+{
+    lv_obj_t *o = lv_image_create(parent);
+    lv_image_set_src(o, src);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_pos(o, x, y);
+    return o;
+}
+
+lv_obj_t *ui_ring(lv_obj_t *parent, int cx, int cy, int d, int width, int a0, int a1, uint32_t color)
+{
+    lv_obj_t *o = lv_arc_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    ui_center(o, cx, cy, d, d);
+    lv_arc_set_bg_angles(o, a0, a1);
+    lv_obj_set_style_arc_width(o, width, 0);
+    lv_obj_set_style_arc_color(o, lv_color_hex(color), 0);
+    lv_obj_set_style_arc_rounded(o, true, 0);
+    lv_obj_set_style_arc_opa(o, LV_OPA_TRANSP, LV_PART_INDICATOR);
+    return o;
+}
+
+void ui_show(lv_obj_t *o, bool on)
+{
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) != on) return;   /* 状态没变就不触发重绘 */
+    if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+}
+
+void ui_anim_y(void *o, int32_t v) { lv_obj_set_y(o, v); }
+void ui_anim_x(void *o, int32_t v) { lv_obj_set_x(o, v); }
+
+void ui_anim(void *var, lv_anim_exec_xcb_t cb, int from, int to, int ms, int delay, lv_anim_path_cb_t path, lv_anim_completed_cb_t done)
+{
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, var);
+    lv_anim_set_exec_cb(&a, cb);
+    lv_anim_set_values(&a, from, to);
+    lv_anim_set_duration(&a, ms);
+    lv_anim_set_delay(&a, delay);
+    lv_anim_set_path_cb(&a, path ? path : lv_anim_path_ease_out);
+    lv_anim_set_completed_cb(&a, done);
+    lv_anim_start(&a);
+}
+
+static void burst_done(lv_anim_t *a) { lv_obj_delete_async(a->var); }
+
+void ui_burst(lv_obj_t *parent, int cx, int cy, const uint32_t *colors, int n_colors, int count, int reach)
+{
+    for (int i = 0; i < count; i++) {
+        const int ang = i * 360 / count + (int)lv_rand(0, 20), dist = reach * (int)lv_rand(70, 110) / 100, d = (int)lv_rand(8, 16);
+        lv_obj_t *o = ui_dot(parent, cx, cy, d, d, colors[i % n_colors]);
+        const int x = cx - d / 2, y = cy - d / 2;
+        ui_anim(o, ui_anim_x, x, x + dist * lv_trigo_cos(ang) / 32768, 420, 0, NULL, NULL);
+        ui_anim(o, ui_anim_y, y, y + dist * lv_trigo_sin(ang) / 32768, 420, 0, NULL, burst_done);
+    }
+}
+
+/* ---------- 光圈转场 ---------- */
+static void iris_width(void *o, int32_t v) { lv_obj_set_style_border_width(o, v, 0); }
+static void iris_open_done(lv_anim_t *a)
+{
+    lv_obj_delete_async(a->var);
+    iris = NULL;
+    if (next) { const app_def_t *n = next; next = NULL; ui_go(n); }   /* 转场中又收到了新的打开请求 */
+}
+static void iris_closed(lv_anim_t *a)
+{
+    iris_mid();
+    ui_anim(a->var, iris_width, 186, 0, 260, 60, lv_anim_path_ease_in, iris_open_done);
+}
+
+void ui_iris(uint32_t color, void (*mid)(void))
+{
+    if (iris) return;
+    iris_mid = mid;
+    iris = ui_layer(lv_layer_top(), -6, -6, SCR + 12, SCR + 12);
+    lv_obj_set_style_radius(iris, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_border_color(iris, lv_color_hex(color), 0);
+    lv_obj_set_style_border_width(iris, 0, 0);
+    ui_anim(iris, iris_width, 0, 186, 220, 0, lv_anim_path_ease_out, iris_closed);
+}
+
+bool ui_busy(void) { return iris != NULL; }
+
+/* ---------- 应用切换 ---------- */
+static const app_def_t *target;
+
+static void home_clicked(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    H->sfx(KIDS_SFX_TAP);
+    ui_go(&APP_HOME);
+}
+
+static void peek_remove(void)
+{
+    if (peek) lv_obj_delete(peek);
+    peek = NULL;
+}
+
+void ui_add_home_button(lv_obj_t *parent)
+{
+    lv_obj_t *b = ui_img(parent, art(T->button), MID - 66, SCR - 66);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(b, 14);
+    lv_obj_add_event_cb(b, home_clicked, LV_EVENT_CLICKED, NULL);
+}
+
+static void app_switch(void)
+{
+    if (cur && cur->close) cur->close();
+    if (root) lv_obj_delete(root);
+    peek_remove();
+    cur = target;
+    root = ui_layer(lv_screen_active(), 0, 0, SCR, SCR);
+    cur->open(root);
+    if (cur->home_button) ui_add_home_button(root);
+}
+
+void ui_go(const app_def_t *app)
+{
+    if (iris) { next = app; return; }
+    target = app;
+    ui_iris(app->color ? app->color : T->main, app_switch);
+}
+
+/* ---------- 对外接口 ---------- */
+bool kids_ui_init(const kids_host_t *host, const void *art_bin)
+{
+    H = host;
+    if (!art_bind(art_bin)) return false;
+    lv_obj_set_style_bg_color(lv_screen_active(), lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(lv_screen_active(), LV_OPA_COVER, 0);
+    lv_obj_remove_flag(lv_screen_active(), LV_OBJ_FLAG_SCROLLABLE);
+    target = &APP_HOME;
+    app_switch();
+    return true;
+}
+
+bool kids_ui_open(const char *app)
+{
+    for (size_t i = 0; i < sizeof(APPS) / sizeof(APPS[0]); i++) {
+        if (APPS[i] == &APP_PARENT || strcmp(APPS[i]->name, app) != 0) continue;   /* 家长设置不能用语音打开 */
+        if (S.time_up && APPS[i] != &APP_HOME) return false;
+        if (S.bedtime && APPS[i] != &APP_HOME && APPS[i] != &APP_STORY) return false;
+        ui_go(APPS[i]);
+        return true;
+    }
+    return false;
+}
+
+const char *kids_ui_current(void) { return cur->name; }
+
+static void peek_gone(lv_anim_t *a) { LV_UNUSED(a); peek_remove(); }
+
+void kids_ui_voice(kids_voice_t state)
+{
+    S.voice = state;
+    if (state != KIDS_VOICE_SPEAKING && state != KIDS_VOICE_LISTENING) S.level = 0;
+    if (cur == &APP_HOME) {
+        if (state != KIDS_VOICE_IDLE) home_show_friend();
+        return;
+    }
+    if (state != KIDS_VOICE_IDLE) {
+        if (!peek) {      /* 在别的应用里，小伙伴从屏幕下面探出头来 */
+            if (cur->pause) cur->pause();
+            peek = friend_create(lv_layer_top(), true);
+            if (iris) lv_obj_move_foreground(iris);
+            ui_anim(peek, ui_anim_y, 200, 0, 320, 0, lv_anim_path_overshoot, NULL);
+        }
+    } else if (peek && !iris) {
+        ui_anim(peek, ui_anim_y, 0, 200, 220, 0, lv_anim_path_ease_in, peek_gone);
+        if (cur->resume) cur->resume();
+    }
+}
+
+void kids_ui_voice_level(int percent) { S.level = LV_CLAMP(0, percent, 100); }
+void kids_ui_set(kids_setting_t id, int value)
+{
+    S.set[id] = value;
+    if (id == KIDS_SET_THEME && theme_set(value)) ui_go(&APP_HOME);
+}
+bool kids_ui_theme(const char *id)
+{
+    const int i = theme_find(id);
+    if (i < 0) return false;
+    if (i != theme_index()) {
+        kids_ui_set(KIDS_SET_THEME, i);
+        H->setting(KIDS_SET_THEME, i);
+    }
+    return true;
+}
+const char *kids_ui_theme_name(void) { return T->name; }
+void kids_ui_offline(bool on) { S.offline = on; }
+
+void kids_ui_notice(const char *text, const lv_font_t *font)
+{
+    if (notice) lv_obj_delete(notice);
+    notice = NULL;
+    if (!text || !text[0]) return;
+    notice = ui_dot(lv_layer_top(), MID, MID, SCR, SCR, 0xFFF6E6);
+    lv_obj_add_flag(notice, LV_OBJ_FLAG_CLICKABLE);      /* 挡住下面的触摸 */
+    ui_img(notice, art(T->button), MID - 66, SCR - 66);
+    lv_obj_t *l = lv_label_create(notice);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_width(l, 262);
+    lv_obj_set_style_text_font(l, font, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(0x3A1D10), 0);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_line_space(l, 6, 0);
+    lv_label_set_text(l, text);
+    lv_obj_align(l, LV_ALIGN_CENTER, 0, -16);
+}
+void kids_ui_story_progress(int permille) { if (cur == &APP_STORY) story_progress(permille); }
+void kids_ui_media_ended(void)
+{
+    if (cur == &APP_STORY) story_ended();
+    else if (cur == &APP_SHOW) show_ended();
+}
+
+void kids_ui_bedtime(bool on)
+{
+    if (S.bedtime == on) return;
+    S.bedtime = on;
+    ui_go(&APP_HOME);
+}
+
+void kids_ui_time_up(bool on)
+{
+    if (S.time_up == on) return;
+    S.time_up = on;
+    if (on) H->say("今天玩得真开心，让眼睛休息一下吧，明天见！");
+    ui_go(&APP_HOME);
+}
