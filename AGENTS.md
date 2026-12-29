@@ -1,6 +1,6 @@
 # 果果：给 3-6 岁孩子的圆屏 AI 玩具
 
-屏幕就是一颗会说话的水果，默认是小草莓，也可以换成小柿子。硬件是微雪 ESP32-S3-Touch-LCD-1.85B。
+屏幕就是一颗会说话的水果，默认是小草莓，戴着兔耳朵发箍、别着胡萝卜，也可以换成小柿子。硬件是微雪 ESP32-S3-Touch-LCD-1.85B。
 
 设计、美术、代码都由 AI 完成。人只看效果、提意见。开工前先读：
 
@@ -44,7 +44,7 @@
 
 ## 加一个水果
 
-照 `art/strawberry.mjs` 画 9 张图，在 `art/ui_art.mjs` 引入，在 `ui/theme.c` 加一行，`THEME_COUNT` 加一。
+照 `art/persimmon.mjs` 画 9 张图，在 `art/ui_art.mjs` 引入，在 `ui/theme.c` 加一行，`THEME_COUNT` 加一。头上要戴东西，再参考 `art/strawberry.mjs` 的兔耳朵。
 
 ## 设计规则
 

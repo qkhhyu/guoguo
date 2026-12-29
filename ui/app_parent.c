@@ -117,10 +117,10 @@ static void dials(void)
         lv_obj_set_style_border_color(fruit[i], lv_color_hex(THEMES[i].main), 0);
         lv_obj_add_flag(fruit[i], LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(fruit[i], choose, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        lv_obj_align(ui_img(fruit[i], art(THEMES[i].mini), 0, 0), LV_ALIGN_CENTER, 0, -2);
+        lv_obj_align(ui_img(fruit[i], art(THEMES[i].pick), 0, 0), LV_ALIGN_CENTER, 0, -2);
     }
-    chevron(128, -1);
-    chevron(232, 1);
+    chevron(106, -1);
+    chevron(254, 1);
     load(page);
     ui_add_home_button(root_);
 }
@@ -144,7 +144,7 @@ static void parent_open(lv_obj_t *root)
     const int slot = (int)lv_rand(0, 2);
     for (int i = 0; i < 3; i++) {
         const int n = answer + i - slot;
-        lv_obj_t *o = ui_dot(root, 92 + i * 88, 236, 76, 76, 0xFFE3BD);
+        lv_obj_t *o = ui_dot(root, 92 + i * 88, 222, 76, 76, 0xFFE3BD);
         lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(o, pick, LV_EVENT_CLICKED, (void *)(intptr_t)n);
         lv_label_set_text_fmt(text(o, &font_cn_26, INK, 21, ""), "%d", n);

@@ -34,7 +34,7 @@ static void build(lv_obj_t *page, int i)
         break;
     case P_STORY: {
         ui_img(page, art(ART_HOME_MOON), 0, 0);
-        static const lv_point_t AT[] = {{44, 104}, {318, 92}, {322, 214}};
+        static const lv_point_t AT[] = {{44, 104}, {318, 92}, {37, 220}};
         for (int k = 0; k < 3; k++) loop(ui_img(page, art(ART_STAR), AT[k].x - 18, AT[k].y - 18), twinkle, 255, 60, 700 + k * 260, 300);
         break;
     }
@@ -50,7 +50,7 @@ static void build(lv_obj_t *page, int i)
         break;
     case P_SHOW: {
         ui_img(page, art(ART_HOME_STAGE), 0, 0);
-        ui_img(page, art(T->mini), 118, 164);
+        ui_img(page, art(T->mini), 118, 296 - art(T->mini)->header.h);
         loop(ui_img(page, art(ART_STAR), 98, 128), ui_anim_y, 128, 116, 900, 0);
         loop(ui_img(page, art(ART_STAR), 226, 118), ui_anim_y, 118, 132, 1100, 0);
         break;

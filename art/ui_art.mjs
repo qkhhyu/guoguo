@@ -3,6 +3,7 @@
 import { C, lin, rad, star, cloud } from './palette.mjs';
 import { persimmon } from './persimmon.mjs';
 import { strawberry } from './strawberry.mjs';
+import { bunny, carrot, carrotGhost } from './bunny.mjs';
 
 const FULL = 360;
 const disc = (fill) => `<rect width="360" height="360" fill="#000"/><circle cx="180" cy="180" r="180" fill="${fill}"/>`;
@@ -37,7 +38,7 @@ const homeMoon = `<defs>${rad('n', [[0, C.nightLight], [1, C.nightDark]], 0.5, 0
   <g fill="${C.moonShade}" opacity=".55"><circle cx="126" cy="104" r="15"/><circle cx="252" cy="122" r="21"/><circle cx="216" cy="78" r="8"/><circle cx="104" cy="226" r="9"/></g>
   <g fill="none" stroke="#8A5A1E" stroke-width="8" stroke-linecap="round"><path d="M122 172q17 16 34 0"/><path d="M208 172q17 16 34 0"/><path d="M168 204q14 13 28 0"/></g>
   <ellipse cx="112" cy="202" rx="16" ry="10" fill="#F59A6A" opacity=".65"/><ellipse cx="254" cy="202" rx="16" ry="10" fill="#F59A6A" opacity=".65"/>
-  ${cloud(52, 300, 1.35, '#8E9FE0')}${cloud(196, 318, 1.5, '#B9C5F4')}${cloud(-6, 338, 1.4, '#DCE3FF')}`;
+  ${cloud(52, 300, 1.35, '#8E9FE0')}${cloud(196, 318, 1.5, '#B9C5F4')}${cloud(-6, 338, 1.4, '#DCE3FF')}${bunny(286, 294, 0.72)}`;
 
 const homeBall = `<defs>${rad('s', [[0, '#fff', 0.55], [0.3, '#fff', 0], [0.68, '#5B1A10', 0], [1, '#5B1A10', 0.5]], 0.36, 0.3, 0.86)}</defs>${disc(C.cream)}
   <clipPath id="c"><circle cx="180" cy="180" r="180"/></clipPath><g clip-path="url(#c)">${ballSegments([C.red, C.cream, C.blue, C.cream, C.yellow, C.cream, C.green, C.cream])}<circle cx="180" cy="180" r="180" fill="url(#s)"/></g>
@@ -112,6 +113,8 @@ export const UI_ART = [
     `<path d="M22 2H70A20 20 0 0 1 90 22V40A20 20 0 0 1 70 60H56L46 74L36 60H22A20 20 0 0 1 2 40V22A20 20 0 0 1 22 2Z" fill="#fff"/><circle cx="46" cy="31" r="22" fill="${c}"/><path d="M32 27Q35 18 44 16" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".9"/>`]),
   ['btn_play', 120, 120, 1, play],
   ['star', 36, 36, 1, star(18, 19, 13, '#FFD24A')],
-  ['star_empty', 36, 36, 1, `<g opacity=".55">${star(18, 19, 11, '#fff')}</g>`],
+  ['carrot', 40, 40, 1, carrot(20, 22, 0.47, 24)],
+  ['carrot_empty', 40, 40, 1, carrotGhost(20, 22, 0.47, 24)],
+  ['bunny', 130, 196, 1, bunny(65, 184, 0.92)],
   ['heart', 48, 48, 1, heart],
 ];

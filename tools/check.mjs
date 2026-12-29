@@ -46,15 +46,21 @@ const HOME = [180, 336];
   ui.swipe(-190); ui.tap(180, 180); ui.run(1200); snap();
   ok('点皮球打开游戏', ui.app() === 'game');
   let pops = 0;
-  for (let i = 0; i < 400 && ui.said().at(-1) !== '哇，十颗星星，你真棒！'; i++) {
-    const before = ui.log.filter(l => l[0] === 'sfx' && l[1] === 2).length;
-    ui.tap(80 + (i * 67) % 200, 90 + (i * 41) % 190); ui.run(120);
-    const now = ui.log.filter(l => l[0] === 'sfx' && l[1] === 2).length;
-    if (now > before && [1, 6, 9].includes(++pops)) snap();
+  const FULL = '哇，十根胡萝卜，小兔子吃饱啦！', popped = () => ui.log.filter(l => l[0] === 'sfx' && l[1] === 2).length;
+  const poke = (i) => { ui.tap(80 + (i * 67) % 200, 90 + (i * 41) % 190); ui.run(120); };
+  for (let i = 0; i < 400 && ui.said().at(-1) !== FULL; i++) {
+    const before = popped();
+    poke(i);
+    if (popped() > before && [1, 6, 9].includes(++pops)) snap();
   }
-  ui.run(200); snap();
   ok('戳泡泡时不会误退出', ui.app() === 'game');
-  ok('乱戳也能集满十颗星', ui.said().at(-1) === '哇，十颗星星，你真棒！');
+  ok('乱戳也能集满十根胡萝卜', ui.said().at(-1) === FULL);
+  ui.run(1100); snap(); const full = popped();
+  for (let i = 0; i < 8; i++) poke(i);
+  snap(); ui.run(3600); snap();
+  const still = popped() === full;
+  for (let i = 0; i < 60 && popped() === full; i++) poke(i);
+  ok('小兔子吃完，马上能再玩一轮', still && popped() > full && ui.app() === 'game');
   sheet(dir + '2-story-game.png', shots);
 }
 

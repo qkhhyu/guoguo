@@ -4,16 +4,29 @@
 #define SEEDS 24
 #define INK 0x3A1D10
 
+enum { EAR_REST, EAR_UP, EAR_DOWN };
+
 typedef struct {
-    lv_obj_t *root, *head, *leaf, *eye[2], *glint[2], *joy[2], *shut[2], *smile, *mouth, *tongue, *cheek[2], *seed[SEEDS], *zzz[2];
-    int fx, fy, ex, leaf_y;                 /* 脸中心、眼距、叶子高度 */
-    int t, blink, blink_in, look_in, giggle;
+    const theme_t *th;                      /* 创建时的角色。换角色后，旧的脸在转场盖住之前还会动几下 */
+    lv_obj_t *root, *leaf, *ear[2], *eye[2], *glint[2], *joy[2], *shut[2], *smile, *mouth, *tongue, *cheek[2], *seed[SEEDS], *zzz[2];
+    int fx, fy, ex, leaf_y, ear_y;          /* 脸中心、眼距、叶子高度、耳根高度 */
+    int t, blink, blink_in, look_in, giggle, flick;
     float gx, gy, tx, ty, lv;               /* 当前视线、目标视线、平滑后的音量 */
 } friend_t;
 
 static friend_t *active;    /* 最近创建的那个，用于响应触摸 */
 
 static void place(friend_t *f, lv_obj_t *o, int dx, int dy, int w, int h) { ui_center(o, f->fx + dx, f->fy + dy, w, h); }
+
+/* 换耳朵的姿势。耳根在图里的位置：竖着 (60, 108)，垂下 (108, 38)，右耳左右对称 */
+static void ear_pose(friend_t *f, int i, int pose)
+{
+    const lv_image_dsc_t *im = art(f->th->ear[pose][i]);
+    if (lv_image_get_src(f->ear[i]) == im) return;
+    const int x = pose == EAR_DOWN ? 108 : 60, y = pose == EAR_DOWN ? 38 : 108;
+    lv_image_set_src(f->ear[i], im);
+    lv_obj_set_pos(f->ear[i], i ? f->fx + 50 + x - im->header.w : f->fx - 50 - x, f->ear_y - y);
+}
 
 static void tick(lv_timer_t *tm)
 {
@@ -64,10 +77,18 @@ static void tick(lv_timer_t *tm)
         ui_center(f->tongue, mw / 2, mh, mw * 6 / 10, mh * 7 / 10);
     }
 
-    /* 叶子当耳朵 */
-    const lv_image_dsc_t *leaf = art(sleepy ? T->leaf_down : (listen || happy) ? T->leaf_up : T->leaf);
+    /* 叶子：听和高兴时翘起来，困了耷拉下来 */
+    const lv_image_dsc_t *leaf = art(sleepy ? f->th->leaf_down : (listen || happy) ? f->th->leaf_up : f->th->leaf);
     if (lv_image_get_src(f->leaf) != leaf) lv_image_set_src(f->leaf, leaf);
     lv_obj_set_y(f->leaf, f->leaf_y - (speak ? lvl / 14 : 0) + (happy && (f->t / 4) % 2 ? 4 : 0));
+
+    /* 兔耳朵：听的时候竖起来，高兴时一扇一扇，困了垂下去，平时偶尔抖两下 */
+    if (f->ear[0]) {
+        if (--f->flick < 0) f->flick = (int)lv_rand(100, 220);
+        const bool up = listen || (happy ? (f->t / 5) % 2 == 0 : f->flick < 5 || (f->flick >= 9 && f->flick < 14));
+        ear_pose(f, 0, sleepy ? EAR_DOWN : up ? EAR_UP : EAR_REST);
+        ear_pose(f, 1, sleepy ? EAR_DOWN : listen || happy ? EAR_UP : EAR_REST);
+    }
 
     /* 屏幕边上一圈种子：听的时候跟着声音跳，想的时候绕圈跑 */
     for (int i = 0; i < SEEDS; i++) {
@@ -103,18 +124,38 @@ static void on_delete(lv_event_t *e)
     lv_free(f);
 }
 
+static void darken(lv_obj_t *img, uint32_t color)
+{
+    lv_obj_set_style_image_recolor(img, lv_color_hex(color), 0);
+    lv_obj_set_style_image_recolor_opa(img, LV_OPA_50, 0);
+}
+
+static void ears_create(friend_t *f, int y, bool night)
+{
+    if (!T->ear) return;
+    f->ear_y = y;
+    f->flick = 60;
+    for (int i = 0; i < 2; i++) {
+        f->ear[i] = lv_image_create(f->root);
+        if (night) darken(f->ear[i], 0x4A2470);
+    }
+}
+
 lv_obj_t *friend_create(lv_obj_t *parent, bool peek)
 {
     friend_t *f = lv_calloc(1, sizeof(*f));
+    f->th = T;
     f->root = ui_layer(parent, 0, 0, SCR, SCR);
     const bool night = !peek && (S.bedtime || S.time_up);
     const uint32_t line = night ? 0xFFD9B0 : INK;
+    f->fx = MID;
     if (peek) {
+        ears_create(f, 232, night);      /* 探头时耳朵在脑袋后面 */
         ui_img(f->root, art(T->peek), 30, 170);
-        f->fx = MID; f->fy = 170 + 116; f->ex = 54; f->leaf_y = 158;
+        f->fy = 170 + 116; f->ex = 54; f->leaf_y = 158;
     } else {
         ui_img(f->root, art(night ? T->night : T->body), 0, 0);
-        f->fx = MID; f->fy = 186; f->ex = 60; f->leaf_y = -18;
+        f->fy = 186; f->ex = 60; f->leaf_y = -18;
     }
     for (int i = 0; i < 2; i++) {
         const int side = i ? 1 : -1;
@@ -130,10 +171,8 @@ lv_obj_t *friend_create(lv_obj_t *parent, bool peek)
     lv_obj_set_style_clip_corner(f->mouth, true, 0);
     f->tongue = ui_dot(f->mouth, 0, 0, 20, 10, T->tongue);
     f->leaf = ui_img(f->root, art(T->leaf), f->fx - 120, f->leaf_y);
-    if (night) {
-        lv_obj_set_style_image_recolor(f->leaf, lv_color_hex(0x241B48), 0);
-        lv_obj_set_style_image_recolor_opa(f->leaf, LV_OPA_50, 0);
-    }
+    if (night) darken(f->leaf, 0x241B48);
+    if (!peek) ears_create(f, 116, night);
     for (int i = 0; i < SEEDS; i++) f->seed[i] = ui_dot(f->root, 0, 0, 7, 7, T->seed);
     for (int i = 0; i < 2; i++) {
         f->zzz[i] = lv_label_create(f->root);

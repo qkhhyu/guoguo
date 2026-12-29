@@ -163,7 +163,9 @@ static void peek_remove(void)
 
 static void friend_button(lv_obj_t *parent, lv_event_cb_t clicked)
 {
-    lv_obj_t *b = ui_img(parent, art(T->button), MID - 66, SCR - 66);
+    const lv_image_dsc_t *im = art(T->button);
+    ui_img(parent, im, MID - 66, SCR + 6 - im->header.h);
+    lv_obj_t *b = ui_layer(parent, MID - 66, SCR - 66, 132, 72);      /* 能点的只有脑袋，免得碰到耳朵就退出 */
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_ext_click_area(b, 14);
     lv_obj_add_event_cb(b, clicked, LV_EVENT_CLICKED, NULL);

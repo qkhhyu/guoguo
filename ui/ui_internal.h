@@ -68,7 +68,8 @@ void pager_goto(lv_obj_t *pager, int index);
 typedef struct {
     const char *id, *name, *hello;
     uint32_t main, seed, mouth, tongue;
-    art_id_t body, night, peek, leaf, leaf_up, leaf_down, cheek, button, mini;
+    art_id_t body, night, peek, leaf, leaf_up, leaf_down, cheek, button, mini, pick;
+    const art_id_t (*ear)[2];       /* 头上的耳朵：平时、竖起、垂下，各分左右。没有就是 NULL */
 } theme_t;
 extern const theme_t THEMES[THEME_COUNT];
 extern const theme_t *T;            /* 当前角色 */

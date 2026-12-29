@@ -1,9 +1,11 @@
-/* 戳泡泡：没有倒计时，也不会输。前 5 个随便戳，之后要找指定的颜色，戳错了会告诉你这是什么颜色。 */
+/* 戳泡泡：每个泡泡里藏着一根胡萝卜，找到十根，小兔子就跳出来吃。没有倒计时，也不会输。
+ * 前 5 个随便戳，之后要找指定的颜色，戳错了会告诉你这是什么颜色。 */
 #include "ui_internal.h"
 
 #define N 6
 #define R 50
-#define STARS 10
+#define CARROTS 10
+#define BUNNY_Y 88
 #define FLOOR 246      /* 泡泡不飘到返回按钮那里，免得想戳泡泡却退出了 */
 
 typedef struct { lv_obj_t *img; float x, y, vx, vy; int color, sleep; } bubble_t;
@@ -12,10 +14,10 @@ static const art_id_t WANT[] = {ART_WANT_RED, ART_WANT_YELLOW, ART_WANT_BLUE, AR
 static const uint32_t RGB[] = {0xF0574A, 0xFFC93C, 0x3E9FE0, 0x4FB862};
 static const char *const NAME[] = {"红色", "黄色", "蓝色", "绿色"};
 
-static lv_obj_t *root_, *star[STARS], *hint;
+static lv_obj_t *root_, *slot[CARROTS], *fly, *bunny, *hint;
 static bubble_t b[N];
-static lv_timer_t *timer;
-static int score, want;      /* want = -1：什么颜色都行 */
+static lv_timer_t *timer, *feast;
+static int score, want, landing;      /* want = -1：什么颜色都行；landing：正飞向第几个空位，-1 表示没有 */
 
 static void ask(void)
 {
@@ -44,19 +46,38 @@ static void spawn(int i, bool below)
     ui_show(b[i].img, true);
 }
 
-static void stars(void)
+static void landed(lv_anim_t *a)
 {
-    for (int i = 0; i < STARS; i++) lv_image_set_src(star[i], art(i < score ? ART_STAR : ART_STAR_EMPTY));
+    LV_UNUSED(a);
+    if (landing < 0) return;
+    lv_image_set_src(slot[landing], art(ART_CARROT));
+    ui_show(fly, false);
+    landing = -1;
 }
 
-static void restart(lv_timer_t *t)
+/* 胡萝卜从戳破的泡泡飞到上面的空位 */
+static void collect(int x, int y)
 {
-    LV_UNUSED(t);
-    if (!timer) return;
-    score = 0;
-    want = -1;
-    ui_show(hint, false);
-    stars();
+    lv_anim_delete(fly, NULL);
+    landed(NULL);
+    landing = score++;
+    ui_show(fly, true);
+    ui_anim(fly, ui_anim_x, x - 20, lv_obj_get_x(slot[landing]), 420, 0, lv_anim_path_ease_in_out, NULL);
+    ui_anim(fly, ui_anim_y, y - 20, lv_obj_get_y(slot[landing]), 420, 0, lv_anim_path_ease_in, landed);
+}
+
+/* 小兔子一根一根吃，吃完跳下去，再来一轮 */
+static void munch(lv_timer_t *t)
+{
+    lv_timer_set_period(t, 260);
+    if (score > 0) {
+        lv_image_set_src(slot[--score], art(ART_CARROT_EMPTY));
+        lv_obj_set_y(bunny, BUNNY_Y - score % 2 * 8);
+        return;
+    }
+    lv_timer_delete(t);
+    feast = NULL;
+    ui_anim(bunny, ui_anim_y, BUNNY_Y, SCR, 320, 200, lv_anim_path_ease_in, NULL);
 }
 
 static void step(lv_timer_t *t)
@@ -98,7 +119,7 @@ static void touched(lv_event_t *e)
         const float dx = b[i].x - p.x, dy = b[i].y - p.y, d = dx * dx + dy * dy;
         if (!b[i].sleep && d < best) { best = d; hit = i; }
     }
-    if (hit < 0 || score >= STARS) return;
+    if (hit < 0 || feast) return;
     if (want >= 0 && b[hit].color != want) {
         static char text[80];
         lv_snprintf(text, sizeof(text), "这是%s，再找找%s", NAME[b[hit].color], NAME[want]);
@@ -111,14 +132,15 @@ static void touched(lv_event_t *e)
     H->sfx(KIDS_SFX_POP);
     ui_show(b[hit].img, false);
     b[hit].sleep = 18;
-    score++;
-    stars();
-    if (score == STARS) {
+    collect((int)b[hit].x, (int)b[hit].y);
+    if (score == CARROTS) {
+        want = -1;
+        ui_show(hint, false);
         ui_burst(root_, MID, MID, RGB, 4, 24, 170);
         H->sfx(KIDS_SFX_WIN);
-        H->say("哇，十颗星星，你真棒！");
-        lv_timer_t *t = lv_timer_create(restart, 3000, NULL);
-        lv_timer_set_repeat_count(t, 1);
+        H->say("哇，十根胡萝卜，小兔子吃饱啦！");
+        ui_anim(bunny, ui_anim_y, SCR, BUNNY_Y, 520, 440, lv_anim_path_overshoot, NULL);      /* 等小圆点散完再跳，免得一起动时整屏重绘 */
+        feast = lv_timer_create(munch, 1500, NULL);
     } else if (score >= 5) {
         want = (want + 1 + (int)lv_rand(0, 2)) % 4;
         ask();
@@ -129,24 +151,32 @@ static void game_open(lv_obj_t *root)
 {
     root_ = root;
     score = 0;
-    want = -1;
+    want = landing = -1;
     ui_img(root, art(ART_BG_BEACH), 0, 0);
     for (int i = 0; i < N; i++) {
         b[i] = (bubble_t){.img = ui_img(root, art(ART_BUBBLE_RED), 0, 0)};
         spawn(i, false);
     }
-    for (int i = 0; i < STARS; i++) {
+    for (int i = 0; i < CARROTS; i++) {
         const int a = 198 + i * 16;
-        star[i] = ui_img(root, art(ART_STAR_EMPTY), MID + 158 * lv_trigo_cos(a) / 32768 - 18, MID + 158 * lv_trigo_sin(a) / 32768 - 18);
+        slot[i] = ui_img(root, art(ART_CARROT_EMPTY), MID + 156 * lv_trigo_cos(a) / 32768 - 20, MID + 156 * lv_trigo_sin(a) / 32768 - 20);
     }
-    hint = ui_img(root, art(ART_WANT_RED), MID - 46, 222);      /* 小伙伴想要的颜色，从它头上冒出来 */
+    fly = ui_img(root, art(ART_CARROT), 0, 0);
+    ui_show(fly, false);
+    bunny = ui_img(root, art(ART_BUNNY), MID - 65, SCR);
+    hint = ui_img(root, art(ART_WANT_RED), MID - 46, 200);      /* 小伙伴想要的颜色，从它头上冒出来 */
     ui_show(hint, false);
     lv_obj_add_flag(root, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(root, touched, LV_EVENT_PRESSED, NULL);
     timer = lv_timer_create(step, 33, NULL);
-    H->say("戳泡泡啦！");
+    H->say("戳泡泡，帮小兔子找胡萝卜！");
 }
 
-static void game_close(void) { lv_timer_delete(timer); timer = NULL; }
+static void game_close(void)
+{
+    lv_timer_delete(timer);
+    if (feast) lv_timer_delete(feast);
+    timer = feast = NULL;
+}
 
 const app_def_t APP_GAME = {.name = "game", .color = 0x4CBFCB, .home_button = true, .open = game_open, .close = game_close};
