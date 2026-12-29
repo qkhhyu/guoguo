@@ -58,20 +58,30 @@ std::vector<std::string> Content::List(const char* dir, std::initializer_list<co
     return out;
 }
 
-void Content::Scan() {
-    if (!card_) return;
-    stories_ = List("stories", {".mp3", ".wav"});
-    photos_ = List("photos", {".jpg", ".jpeg"});
-    ready_ = true;      // 之后两个列表不再改动，界面任务可以放心读
-    ESP_LOGI(TAG, "SD card: %u stories, %u photos", static_cast<unsigned>(stories_.size()), static_cast<unsigned>(photos_.size()));
+Content::Files Content::Scan() const {
+    if (!card_) return {};
+    return {List("stories", {".mp3", ".wav"}), List("photos", {".jpg", ".jpeg"})};
 }
 
+void Content::Use(Files files) {
+    files_ = std::move(files);
+    for (auto& s : slots_) s.path.clear();      // 同名的图可能换过了，下次用到重新读
+    ESP_LOGI(TAG, "SD card: %d stories, %d photos", stories(), photos());
+}
+
+// “01 小兔子”、“2、小猪”、“03小青蛙” 去掉序号，“3只小熊” 不动
 std::string Content::Title(const std::string& path) {
     const size_t from = path.rfind('/') + 1, dot = path.rfind('.');
-    std::string name = path.substr(from, dot - from);
-    size_t i = 0;
-    while (i < name.size() && (isdigit(static_cast<unsigned char>(name[i])) || strchr(" ._-", name[i]))) i++;
-    return i < name.size() ? name.substr(i) : name;
+    const std::string name = path.substr(from, dot - from), comma = "、";
+    size_t digits = 0;
+    while (digits < name.size() && isdigit(static_cast<unsigned char>(name[digits]))) digits++;
+    size_t i = digits;
+    while (i < name.size()) {
+        if (strchr(" ._-", name[i])) i++;
+        else if (name.compare(i, comma.size(), comma) == 0) i += comma.size();
+        else break;
+    }
+    return digits && i < name.size() && (i > digits || name[0] == '0') ? name.substr(i) : name;
 }
 
 const lv_image_dsc_t* Content::Image(const std::string& path) {

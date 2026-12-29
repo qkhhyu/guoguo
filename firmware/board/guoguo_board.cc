@@ -7,6 +7,7 @@
 #include "guoguo_display.h"
 #include "mcp_server.h"
 #include "power_save_timer.h"
+#include "sensors.h"
 #include "st77916_init.h"
 #include "wifi_board.h"
 
@@ -15,6 +16,12 @@
 #include <esp_check.h>
 #include <esp_lcd_touch_cst816s.h>
 #include <esp_log.h>
+#include <esp_timer.h>
+#include <wifi_manager.h>
+
+#include <algorithm>
+#include <memory>
+#include <utility>
 
 #define TAG "GuoguoBoard"
 
@@ -22,15 +29,17 @@ class GuoguoBoard : public WifiBoard {
 public:
     GuoguoBoard() : boot_button_(BOOT_BUTTON_GPIO) {
         InitializeI2c();
+        sensors_ = std::make_unique<Sensors>(i2c_bus_);
         esp_lcd_panel_io_handle_t io = nullptr;
         esp_lcd_panel_handle_t panel = InitializeLcd(&io);
-        display_ = new GuoguoDisplay(io, panel, InitializeTouch());
+        display_ = new GuoguoDisplay(io, panel, InitializeTouch(), *sensors_);
 
         power_save_timer_ = new PowerSaveTimer(-1, 90, -1);      // 90 秒没人理就调暗屏幕
-        power_save_timer_->OnEnterSleepMode([this] { GetBacklight()->SetBrightness(12); });
+        power_save_timer_->OnEnterSleepMode([this] { GetBacklight()->SetBrightness(std::min<uint8_t>(12, GetBacklight()->brightness())); });
         power_save_timer_->OnExitSleepMode([this] { GetBacklight()->RestoreBrightness(); });
         power_save_timer_->SetEnabled(true);
         display_->on_touch = [this] { power_save_timer_->WakeUp(); };
+        display_->on_wifi_setup = [this] { SetupWifi(); };
 
         InitializeButton();
         InitializeTools();
@@ -48,12 +57,33 @@ public:
         static PwmBacklight backlight(LCD_BL_PIN, false);
         return &backlight;
     }
+    // 小智连不上存过的 Wi-Fi 时，一分钟后会变成热点并停在那里，路由器好了也不再连。
+    // 玩具在家长设置里有自己的换 Wi-Fi 入口，所以存过就一直在后台找，不自动变热点
+    void StartNetwork() override {
+        WifiBoard::StartNetwork();
+        esp_timer_stop(connect_timer_);
+    }
+    void SetNetworkEventCallback(NetworkEventCallback callback) override {
+        WifiBoard::SetNetworkEventCallback([this, callback = std::move(callback)](NetworkEvent event, const std::string& data) {
+            if (event == NetworkEvent::WifiConfigModeExit) esp_timer_stop(connect_timer_);
+            if (callback) callback(event, data);
+        });
+    }
     void SetPowerSaveLevel(PowerSaveLevel level) override {
         if (level != PowerSaveLevel::LOW_POWER) power_save_timer_->WakeUp();
         WifiBoard::SetPowerSaveLevel(level);
     }
+    // 小智会把它告诉大模型，孩子问“你还有电吗”就能回答
+    bool GetBatteryLevel(int& level, bool& charging, bool& discharging) override {
+        if (sensors_->battery() < 0) return false;
+        level = sensors_->battery();
+        charging = sensors_->charging();
+        discharging = !charging;
+        return true;
+    }
 
 private:
+    std::unique_ptr<Sensors> sensors_;
     i2c_master_bus_handle_t i2c_bus_ = nullptr;
     Button boot_button_;
     GuoguoDisplay* display_ = nullptr;
@@ -159,8 +189,25 @@ private:
 
     void InitializeButton() {
         boot_button_.OnClick([this] {
-            if (Application::GetInstance().GetDeviceState() == kDeviceStateStarting) EnterWifiConfigMode();      // 开机时按一下：重新配网
+            // 刚开机时按一下：重新配网。平时按一下：回桌面
+            if (Application::GetInstance().GetDeviceState() == kDeviceStateStarting && esp_timer_get_time() < 60 * 1000000) SetupWifi();
             else display_->GoHome();
+        });
+    }
+
+    // 打开玩具的热点来换 Wi-Fi。小智正在连网或激活时不肯进配网，这时自己停下连接再进
+    void SetupWifi() {
+        display_->ExpectHotspot();
+        Application::GetInstance().Schedule([this] {
+            auto& wifi = WifiManager::GetInstance();
+            if (wifi.IsConfigMode()) return;
+            const DeviceState state = Application::GetInstance().GetDeviceState();
+            if (state != kDeviceStateWifiConfiguring && state != kDeviceStateActivating) {
+                EnterWifiConfigMode();
+                return;
+            }
+            wifi.StopStation();
+            StartWifiConfigMode();
         });
     }
 

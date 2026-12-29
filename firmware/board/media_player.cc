@@ -1,5 +1,6 @@
 #include "media_player.h"
 #include "content.h"
+#include "flash_data.h"
 #include "guoguo_codec.h"
 
 #include <esp_ae_rate_cvt.h>
@@ -17,7 +18,29 @@
 
 #define TAG "MediaPlayer"
 
-// 正在播放的一个文件：读取、解码、混成单声道、转成喇叭的采样率
+static constexpr const char* kFlash = "flash:";
+static constexpr int kClipRate = 16000, kTasteSeconds = 6;
+
+// IMA ADPCM：每个采样存 4 位。编码在 tools/voice.py
+struct Adpcm {
+    int value = 0, index = 0;
+    int16_t Decode(int code) {
+        static constexpr int16_t kStep[89] = {
+            7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307,
+            337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358,
+            5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767};
+        const int step = kStep[index];
+        int delta = step >> 3;
+        if (code & 4) delta += step;
+        if (code & 2) delta += step >> 1;
+        if (code & 1) delta += step >> 2;
+        value = std::clamp(code & 8 ? value - delta : value + delta, -32768, 32767);
+        index = std::clamp(index + ((code & 7) < 4 ? -1 : (code & 7) * 2 - 6), 0, 88);
+        return static_cast<int16_t>(value);
+    }
+};
+
+// 正在播放的一段声音：读取、解码、混成单声道、转成喇叭的采样率
 class Track {
 public:
     ~Track() {
@@ -28,11 +51,12 @@ public:
         heap_caps_free(out_);
     }
 
-    static std::unique_ptr<Track> Open(const std::string& path, int out_rate) {
+    static std::unique_ptr<Track> Open(const std::string& path, int out_rate, const uint8_t* voice) {
         auto t = std::unique_ptr<Track>(new Track);
+        t->out_rate_ = out_rate;
+        if (path.starts_with(kFlash)) return t->FindClip(voice, strtoul(path.c_str() + strlen(kFlash), nullptr, 16)) ? std::move(t) : nullptr;
         const auto dot = path.rfind('.');
         const bool wav = dot != std::string::npos && strcasecmp(path.c_str() + dot, ".wav") == 0;
-        t->out_rate_ = out_rate;
         t->file_ = fopen(path.c_str(), "rb");
         if (!t->file_) {
             ESP_LOGW(TAG, "Cannot open %s", path.c_str());
@@ -55,6 +79,7 @@ public:
     // 解出一小段声音。文件结束或损坏时返回 false。
     bool Next(std::vector<int16_t>& pcm) {
         pcm.clear();
+        if (clip_) return NextOfClip(pcm);
         while (pcm.empty()) {
             if (pos_ == len_) {
                 len_ = fread(in_, 1, kInSize, file_);
@@ -75,17 +100,41 @@ public:
             }
             pos_ += raw.consumed;
             if (raw.consumed == 0 && out.decoded_size == 0) pos_ = len_;      // 解不动就跳过这一块，避免死循环
-            if (out.decoded_size > 0 && !Convert(out.decoded_size, pcm)) return false;
+            if (out.decoded_size > 0 && !Mono(out.decoded_size, pcm)) return false;
         }
         return true;
     }
 
-    int permille() const { return static_cast<int>(static_cast<int64_t>(ftell(file_)) * 1000 / size_); }
+    int permille() const { return static_cast<int>(static_cast<int64_t>(clip_ ? pos_ : ftell(file_)) * 1000 / size_); }
 
 private:
     static constexpr size_t kInSize = 4096, kOutSize = 9216;      // MP3 一帧最多 1152×2 声道×2 字节
 
-    bool Convert(size_t bytes, std::vector<int16_t>& pcm) {
+    // 语音包："SND1"、条数，然后每条 {哈希, 偏移, 字节数}
+    bool FindClip(const uint8_t* voice, uint32_t hash) {
+        if (!voice) return false;
+        const auto* table = reinterpret_cast<const uint32_t*>(voice + 8);
+        for (uint32_t i = 0, n = table[-1]; i < n; i++, table += 3) {
+            if (table[0] != hash) continue;
+            clip_ = voice + table[1];
+            size_ = static_cast<long>(table[2]);
+            out_ = static_cast<uint8_t*>(heap_caps_malloc(kOutSize, MALLOC_CAP_SPIRAM));
+            return out_ != nullptr;
+        }
+        return false;
+    }
+
+    bool NextOfClip(std::vector<int16_t>& pcm) {
+        auto* s = reinterpret_cast<int16_t*>(out_);
+        size_t n = 0;
+        for (; pos_ < static_cast<size_t>(size_) && n < 1024; pos_++) {
+            s[n++] = adpcm_.Decode(clip_[pos_] & 15);
+            s[n++] = adpcm_.Decode(clip_[pos_] >> 4);
+        }
+        return n > 0 && Resample(s, n, kClipRate, pcm);
+    }
+
+    bool Mono(size_t bytes, std::vector<int16_t>& pcm) {
         esp_audio_simple_dec_info_t info = {};
         if (esp_audio_simple_dec_get_info(dec_, &info) != ESP_AUDIO_ERR_OK || info.bits_per_sample != 16 || info.channel < 1 || info.channel > 2) {
             ESP_LOGW(TAG, "Unsupported audio format");
@@ -94,20 +143,24 @@ private:
         auto* s = reinterpret_cast<int16_t*>(out_);
         const size_t n = bytes / 2 / info.channel;
         if (info.channel == 2) for (size_t i = 0; i < n; i++) s[i] = static_cast<int16_t>((s[2 * i] + s[2 * i + 1]) / 2);
-        if (static_cast<int>(info.sample_rate) == out_rate_) {
+        return Resample(s, n, static_cast<int>(info.sample_rate), pcm);
+    }
+
+    bool Resample(int16_t* s, size_t n, int from, std::vector<int16_t>& pcm) {
+        if (from == out_rate_) {
             pcm.assign(s, s + n);
             return true;
         }
         if (!rate_) {
             esp_ae_rate_cvt_cfg_t cfg = {};
-            cfg.src_rate = info.sample_rate;
+            cfg.src_rate = static_cast<uint32_t>(from);
             cfg.dest_rate = static_cast<uint32_t>(out_rate_);
             cfg.channel = 1;
             cfg.bits_per_sample = 16;
             cfg.complexity = 2;
             cfg.perf_type = ESP_AE_RATE_CVT_PERF_TYPE_SPEED;
             if (esp_ae_rate_cvt_open(&cfg, &rate_) != ESP_AE_ERR_OK) {
-                ESP_LOGE(TAG, "Cannot convert %u Hz", static_cast<unsigned>(info.sample_rate));
+                ESP_LOGE(TAG, "Cannot convert %d Hz", from);
                 return false;
             }
         }
@@ -120,6 +173,8 @@ private:
     }
 
     FILE* file_ = nullptr;
+    const uint8_t* clip_ = nullptr;      // 放 Flash 里的录音时用它，不用 file_
+    Adpcm adpcm_;
     long size_ = 1;
     int out_rate_ = 0;
     uint8_t *in_ = nullptr, *out_ = nullptr;
@@ -128,7 +183,7 @@ private:
     esp_ae_rate_cvt_handle_t rate_ = nullptr;
 };
 
-MediaPlayer::MediaPlayer(GuoguoCodec* codec) : codec_(codec) {
+MediaPlayer::MediaPlayer(GuoguoCodec* codec) : codec_(codec), voice_(MapPartition("voice", "SND1")) {
     esp_mp3_dec_register();
     esp_pcm_dec_register();
     esp_wav_dec_register();
@@ -151,45 +206,68 @@ void MediaPlayer::PauseStory() { story_playing_ = false; Send(Cmd::kPauseStory);
 void MediaPlayer::ResumeStory() { Send(Cmd::kResumeStory); }
 void MediaPlayer::StopStory() { story_playing_ = false; Send(Cmd::kStopStory); }
 void MediaPlayer::Say(const std::string& text) { Send(Cmd::kSay, &text); }
+void MediaPlayer::Announce(const std::string& title, const std::string& story) {
+    const std::string both = title + '\n' + story;
+    Send(Cmd::kAnnounce, &both);
+}
 void MediaPlayer::Beep(int from_hz, int to_hz, int ms) { Send(Cmd::kBeep, nullptr, from_hz, to_hz, ms); }
 void MediaPlayer::StopPrompt() { Send(Cmd::kStopPrompt); }
 
-// 句子 -> 录音文件名。电脑上的 tools/sdcard.py 用同样的算法（FNV-1a）给录音起名。
-std::string MediaPlayer::PromptPath(const std::string& text) {
+// FNV-1a，和 tools/voice.py 一致
+uint32_t MediaPlayer::Hash(const std::string& text) {
     uint32_t h = 2166136261u;
     for (unsigned char c : text) h = (h ^ c) * 16777619u;
-    char name[64];
-    snprintf(name, sizeof(name), "%s/guoguo/say/%08x", Content::kRoot, static_cast<unsigned>(h));
+    return h;
+}
+
+std::string MediaPlayer::ClipPath(const std::string& text) {
+    char name[24];
+    snprintf(name, sizeof(name), "%s%08x", kFlash, static_cast<unsigned>(Hash(text)));
     return name;
+}
+
+// 家长在存储卡上放了自己录的，就用自己录的
+bool MediaPlayer::OpenPrompt(const std::string& text) {
+    char base[64];
+    snprintf(base, sizeof(base), "%s/guoguo/say/%08x", Content::kRoot, static_cast<unsigned>(Hash(text)));
+    std::string path = ClipPath(text);
+    struct stat st;
+    for (const char* ext : {".wav", ".mp3"}) if (stat((std::string(base) + ext).c_str(), &st) == 0) path = std::string(base) + ext;
+    prompt_left_ = 0;
+    prompt_ = Track::Open(path, codec_->output_sample_rate(), voice_);
+    return prompt_ != nullptr;
 }
 
 void MediaPlayer::Handle(const Message& m) {
     switch (m.cmd) {
         case Cmd::kPlayStory:
             prompt_.reset();
-            story_ = Track::Open(m.text, codec_->output_sample_rate());
+            story_ = Track::Open(m.text, codec_->output_sample_rate(), voice_);
             story_playing_ = story_ != nullptr;
             if (!story_ && on_ended) on_ended();
             break;
-        case Cmd::kPauseStory:
+        case Cmd::kPauseStory:      // 点得快时，前面排队的“放”刚把标志改成 true，这里要再改回来
+            story_playing_ = false;
             break;
         case Cmd::kResumeStory:
             prompt_.reset();
             story_playing_ = story_ != nullptr;
             break;
         case Cmd::kStopStory:
+            story_playing_ = false;
             story_.reset();
             break;
-        case Cmd::kSay: {
-            ESP_LOGI(TAG, "Say: %s", m.text);
+        case Cmd::kSay:
             if (story_playing_) break;
-            const std::string base = PromptPath(m.text);
-            struct stat st;
-            for (const char* ext : {".mp3", ".wav"}) {
-                if (stat((base + ext).c_str(), &st) != 0) continue;
-                prompt_ = Track::Open(base + ext, codec_->output_sample_rate());
-                break;
-            }
+            if (OpenPrompt(m.text)) ESP_LOGI(TAG, "Say: %s", m.text);
+            else ESP_LOGW(TAG, "No recording for: %s", m.text);
+            break;
+        case Cmd::kAnnounce: {
+            char* story = strchr(m.text, '\n');
+            *story++ = 0;
+            if (story_playing_ || OpenPrompt(m.text) || !*story) break;
+            prompt_ = Track::Open(story, codec_->output_sample_rate(), voice_);
+            prompt_left_ = kTasteSeconds * codec_->output_sample_rate();
             break;
         }
         case Cmd::kBeep:
@@ -228,6 +306,11 @@ void MediaPlayer::Run() {
         }
         const bool is_story = track == story_.get();
         if (track->Next(pcm)) {
+            if (!is_story && prompt_left_ > 0) {      // 只放开头：最后半秒慢慢变轻
+                const int fade = codec_->output_sample_rate() / 2;
+                for (auto& s : pcm) s = static_cast<int16_t>(prompt_left_ >= fade ? s : prompt_left_ <= 0 ? 0 : s * prompt_left_ / fade), prompt_left_--;
+                if (prompt_left_ <= 0) prompt_.reset();
+            }
             codec_->PlayMedia(pcm);
             const int p = is_story ? track->permille() : reported;
             if (is_story && p / 5 != reported / 5) {

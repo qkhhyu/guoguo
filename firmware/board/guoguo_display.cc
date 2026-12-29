@@ -3,15 +3,20 @@
 #include "board.h"
 #include "config.h"
 #include "content.h"
+#include "flash_data.h"
 #include "guoguo_codec.h"
 #include "media_player.h"
+#include "sensors.h"
 #include "settings.h"
+#include "transfer.h"
 
 #include <esp_heap_caps.h>
 #include <esp_log.h>
 #include <esp_lvgl_port.h>
-#include <esp_partition.h>
 #include <esp_random.h>
+#include <esp_timer.h>
+#include <esp_wifi.h>
+#include <ssid_manager.h>
 #include <wifi_manager.h>
 
 #include <cstring>
@@ -22,10 +27,11 @@
 LV_FONT_DECLARE(BUILTIN_TEXT_FONT);
 
 static constexpr int kTickMs = 50;
-static constexpr const char* kSettingKeys[KIDS_SET_COUNT] = {"volume", "minutes", "bedtime", "friend"};
+// 亮度存在小智自己的 display/brightness 里，这样说“亮一点”和在设置里调是同一个值
+static constexpr const char* kSettingKeys[KIDS_SET_COUNT] = {"volume", "minutes", "bedtime", "friend", nullptr};
 static GuoguoDisplay* self;      // 界面的回调是 C 函数，靠它找到对象
 
-GuoguoDisplay::GuoguoDisplay(esp_lcd_panel_io_handle_t io, esp_lcd_panel_handle_t panel, esp_lcd_touch_handle_t touch) {
+GuoguoDisplay::GuoguoDisplay(esp_lcd_panel_io_handle_t io, esp_lcd_panel_handle_t panel, esp_lcd_touch_handle_t touch, Sensors& sensors) : sensors_(sensors) {
     self = this;
     width_ = DISPLAY_WIDTH;
     height_ = DISPLAY_WIDTH;
@@ -66,22 +72,19 @@ GuoguoDisplay::GuoguoDisplay(esp_lcd_panel_io_handle_t io, esp_lcd_panel_handle_
 bool GuoguoDisplay::Lock(int timeout_ms) { return lvgl_port_lock(timeout_ms); }
 void GuoguoDisplay::Unlock() { lvgl_port_unlock(); }
 
-// 图包直接从 Flash 映射，不占内存
-bool GuoguoDisplay::MapArt() {
-    const esp_partition_t* part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "art");
-    struct { char magic[4]; uint32_t count; } head = {};
-    if (!part || esp_partition_read(part, 0, &head, sizeof(head)) != ESP_OK || memcmp(head.magic, "ART1", 4) != 0 || head.count == 0 || head.count > 1000) {
-        ESP_LOGE(TAG, "The art partition is missing or empty");
-        return false;
+// 讲故事。同一个故事暂停后再放，从原处接着讲
+void GuoguoDisplay::Play(const std::string& path, kids_cmd_t cmd) {
+    if (cmd == KIDS_PAUSE) {
+        media_->PauseStory();
+    } else if (cmd == KIDS_STOP) {
+        playing_.clear();
+        media_->StopStory();
+    } else if (playing_ == path) {
+        media_->ResumeStory();
+    } else {
+        playing_ = path;
+        media_->PlayStory(path);
     }
-    uint32_t last[4] = {};      // 最后一张图的登记项，用来算出实际大小
-    esp_partition_read(part, 8 + (head.count - 1) * 16, last, sizeof(last));
-    const uint32_t bytes = (last[2] + last[3] + 0xffff) & ~0xffffu;
-    if (bytes > part->size) return false;
-    esp_partition_mmap_handle_t handle;
-    const esp_err_t err = esp_partition_mmap(part, 0, bytes, ESP_PARTITION_MMAP_DATA, &art_, &handle);
-    ESP_LOGI(TAG, "Art: %u images, %u KB mapped, %s", static_cast<unsigned>(head.count), static_cast<unsigned>(bytes / 1024), esp_err_to_name(err));
-    return err == ESP_OK;
 }
 
 kids_host_t GuoguoDisplay::MakeHost() {
@@ -97,11 +100,12 @@ kids_host_t GuoguoDisplay::MakeHost() {
         self->media_->StopPrompt();
         Application::GetInstance().ToggleChatState();
     };
+    h.read = [](const char* tale, kids_cmd_t cmd) { self->Play(MediaPlayer::ClipPath(tale), cmd); };
     h.count = [](kids_media_t k) { return k == KIDS_STORY ? self->content_->stories() : k == KIDS_PHOTO ? self->content_->photos() : 0; };
-    h.title = [](kids_media_t k, int i) -> const char* {
-        static std::string title;
-        title = k == KIDS_STORY ? Content::Title(self->content_->story(i)) : k == KIDS_PHOTO ? Content::Title(self->content_->photo(i)) : "";
-        return title.c_str();
+    h.announce = [](kids_media_t k, int i) {
+        if (self->voice_ != KIDS_VOICE_IDLE) return;
+        const std::string& path = k == KIDS_STORY ? self->content_->story(i) : self->content_->photo(i);
+        self->media_->Announce(Content::Title(path), k == KIDS_STORY ? path : "");
     };
     h.cover = [](kids_media_t k, int i) -> const lv_image_dsc_t* {
         std::string path = k == KIDS_STORY ? self->content_->story(i) : self->content_->photo(i);
@@ -109,28 +113,23 @@ kids_host_t GuoguoDisplay::MakeHost() {
         const lv_image_dsc_t* img = self->content_->Image(path);
         return img ? img : kids_ui_blank_cover();
     };
-    h.media = [](kids_media_t k, int i, kids_cmd_t cmd) {
-        if (k != KIDS_STORY) return;
-        if (cmd == KIDS_PLAY) {
-            if (self->playing_story_ == i) {
-                self->media_->ResumeStory();
-            } else {
-                self->playing_story_ = i;
-                self->media_->PlayStory(self->content_->story(i));
-            }
-        } else if (cmd == KIDS_PAUSE) {
-            self->media_->PauseStory();
-        } else {
-            self->playing_story_ = -1;
-            self->media_->StopStory();
-        }
-    };
+    h.media = [](kids_media_t k, int i, kids_cmd_t cmd) { if (k == KIDS_STORY) self->Play(self->content_->story(i), cmd); };
     h.show_view = [](lv_obj_t*, int) {};
-    h.setting = [](kids_setting_t id, int value) {
-        self->settings_[id] = value;
-        if (id == KIDS_SET_VOLUME) Application::GetInstance().Schedule([value] { self->codec_->SetMaxVolume(value); });
-        self->SaveInt(kSettingKeys[id], value);
+    h.setting = [](kids_setting_t id, int value) { self->ChangeSetting(id, value); };
+    h.wifi_setup = [](bool on) {
+        if (on) {
+            if (self->on_wifi_setup) self->on_wifi_setup();
+            return;
+        }
+        self->CloseHotspot();
     };
+    h.transfer = [](bool on) {
+        self->transfer_wanted_ = on;
+        Application::GetInstance().Schedule([on] { self->SwitchTransfer(on); });
+    };
+    h.text_font = &BUILTIN_TEXT_FONT;
+    h.alloc_big = [](size_t bytes) { return heap_caps_aligned_alloc(16, bytes, MALLOC_CAP_SPIRAM); };
+    h.free_big = [](void* p) { heap_caps_free(p); };
     return h;
 }
 
@@ -139,16 +138,21 @@ void GuoguoDisplay::SetupUI() {
     if (!lv_display_) return;
     codec_ = static_cast<GuoguoCodec*>(Board::GetInstance().GetAudioCodec());
     content_ = std::make_unique<Content>();
-    if (content_->Mount()) content_->Scan();
+    if (content_->Mount()) content_->Use(content_->Scan());
+    transfer_ = std::make_unique<Transfer>(content_->card());
     media_ = std::make_unique<MediaPlayer>(codec_);
     media_->on_progress = [this](int p) { progress_ = p; };
     media_->on_ended = [this] { ended_ = true; };
     {
         Settings s("guoguo", false);
-        for (int i = 0; i < KIDS_SET_COUNT; i++) settings_[i] = s.GetInt(kSettingKeys[i], settings_[i]);
+        for (int i = 0; i < KIDS_SET_COUNT; i++) if (kSettingKeys[i]) settings_[i] = s.GetInt(kSettingKeys[i], settings_[i]);
         used_seconds_ = s.GetInt("used", 0);
         used_day_ = s.GetInt("day", -1);
+        settings_[KIDS_SET_BRIGHT] = Settings("display").GetInt("brightness", 75);
     }
+    // 断网开机，时钟芯片也没走，就不知道今天是哪天。先当新的一天，不能因为昨天玩满了就什么都打不开
+    day_known_ = time(nullptr) > 1735689600;
+    if (!day_known_) std::swap(owed_seconds_, used_seconds_);
     codec_->SetMaxVolume(settings_[KIDS_SET_VOLUME]);
 
     DisplayLockGuard lock(this);
@@ -156,7 +160,9 @@ void GuoguoDisplay::SetupUI() {
     static kids_host_t host;
     host = MakeHost();
     lv_rand_set_seed(esp_random());
-    if (!MapArt() || !kids_ui_init(&host, art_)) {
+    const int64_t begin = esp_timer_get_time();
+    const uint8_t* art = MapPartition("art", "ART2");
+    if (!art || !kids_ui_init(&host, art)) {
         ESP_LOGE(TAG, "Art does not match this firmware; flash the art partition again");
         lv_obj_set_style_bg_color(lv_screen_active(), lv_color_hex(0x7A1020), 0);
         lv_obj_set_style_bg_opa(lv_screen_active(), LV_OPA_COVER, 0);
@@ -166,7 +172,7 @@ void GuoguoDisplay::SetupUI() {
     second_at_ = lv_tick_get();
     lv_timer_create([](lv_timer_t*) { self->Tick(); }, kTickMs, nullptr);
     ready_ = true;
-    ESP_LOGI(TAG, "UI ready. Internal RAM free %u KB (lowest %u KB), PSRAM free %u KB",
+    ESP_LOGI(TAG, "UI ready in %d ms. Internal RAM free %u KB (lowest %u KB), PSRAM free %u KB", static_cast<int>((esp_timer_get_time() - begin) / 1000),
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
              static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
@@ -212,13 +218,18 @@ void GuoguoDisplay::Tick() {
     kids_ui_voice_level(voice == KIDS_VOICE_SPEAKING ? codec_->output_level() : voice == KIDS_VOICE_LISTENING ? codec_->input_level() : 0);
 
     const int p = progress_.exchange(-1);
-    if (p >= 0 && playing_story_ >= 0) kids_ui_story_progress(p);
-    if (ended_.exchange(false) && playing_story_ >= 0) {
-        playing_story_ = -1;
+    if (p >= 0 && !playing_.empty()) kids_ui_story_progress(p);
+    if (ended_.exchange(false) && !playing_.empty()) {
+        playing_.clear();
         kids_ui_media_ended();
     }
-    if (notice_shown_ && !ForAdults(state)) {
-        notice_shown_ = false;
+    if (transfer_wanted_ && (shown_files_ != transfer_->received() || shown_permille_ != transfer_->permille())) {
+        shown_files_ = transfer_->received();
+        shown_permille_ = transfer_->permille();
+        kids_ui_received(shown_files_, shown_permille_);
+    }
+    if ((notice_shown_ && !ForAdults(state)) || (hotspot_shown_ && !WifiManager::GetInstance().IsConfigMode())) {
+        notice_shown_ = hotspot_shown_ = expect_hotspot_ = false;
         kids_ui_notice(nullptr, nullptr);
     }
     ticks_++;
@@ -236,27 +247,117 @@ void GuoguoDisplay::EverySecond() {
         if (codec_->input_enabled()) ESP_LOGI(TAG, "%s: mic peak %d, speaker loopback peak %d, human voice %d%%", listening ? "Listening" : "Waiting", mic, ref, voice_ticks_ * 100 / ticks_);
         ticks_ = voice_ticks_ = 0;
     }
-    kids_ui_offline(!WifiManager::GetInstance().IsConnected());
+    if (seconds_ % 60 == 0) ESP_LOGI(TAG, "PSRAM free %u KB (lowest %u KB)", static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM) / 1024));
 
+    sensors_.EverySecond();
     const time_t now = time(nullptr);
     struct tm t = {};
     localtime_r(&now, &t);
-    const bool clock_ok = t.tm_year >= 125;      // 联网对过时之后才可信
-    const int today = clock_ok ? t.tm_year * 366 + t.tm_yday : used_day_;
-    if (today != used_day_) {
-        used_day_ = today;
-        used_seconds_ = 0;
-        SaveInt("day", today);
-        SaveInt("used", 0);
+    const bool clock_ok = t.tm_year >= 125;      // 联网对过时，或者时钟芯片一直走着
+    CountTime(clock_ok, t);
+    ReportStatus(clock_ok, t);
+    WatchHotspot();
+
+    // 转盘会连着变很多次，停下来再一起存，免得反复写 Flash
+    for (int i = 0; i < KIDS_SET_COUNT; i++) {
+        if (!(unsaved_ >> i & 1)) continue;
+        if (kSettingKeys[i]) SaveInt(kSettingKeys[i], settings_[i]);
+        else Application::GetInstance().Schedule([value = settings_[i]] { Settings("display", true).SetInt("brightness", value); });
     }
-    const bool active = media_->story_playing() || voice_ != KIDS_VOICE_IDLE || lv_display_get_inactive_time(lv_display_) < 60 * 1000;
-    if (active && ++used_seconds_ % 300 == 0) SaveInt("used", used_seconds_);
+    unsaved_ = 0;
+
+    if (transfer_wanted_) {
+        if (on_touch) on_touch();                                                 // 传文件时别暗下去
+        if (transfer_->running() && transfer_->idle_seconds() > 10 * 60) kids_ui_open("home");      // 忘了退出
+    }
+}
+
+void GuoguoDisplay::CountTime(bool clock_ok, const struct tm& t) {
+    const int today = t.tm_year * 366 + t.tm_yday;
+    if (clock_ok && (today != used_day_ || !day_known_)) {
+        // 刚知道日期：还是上次那天，就把之前玩的加回来；已经是新的一天，这次开机玩的照样算今天的
+        if (today == used_day_) used_seconds_ += owed_seconds_;
+        else if (day_known_) used_seconds_ = 0;
+        used_day_ = today;
+        day_known_ = true;
+        owed_seconds_ = 0;
+        SaveInt("day", today);
+        SaveInt("used", used_seconds_);
+    }
+    const bool adult = strcmp(kids_ui_current(), "parent") == 0;
+    const bool active = !adult && (media_->story_playing() || voice_ != KIDS_VOICE_IDLE || lv_display_get_inactive_time(lv_display_) < 60 * 1000);
+    if (active && ++used_seconds_ % 300 == 0 && day_known_) SaveInt("used", used_seconds_);
     if (voice_ != KIDS_VOICE_IDLE) return;      // 话说到一半不打断
     kids_ui_time_up(used_seconds_ >= settings_[KIDS_SET_MINUTES] * 60);
-    if (clock_ok) {
-        const int minute = t.tm_hour * 60 + t.tm_min;
-        kids_ui_bedtime(minute >= settings_[KIDS_SET_BEDTIME] || minute < 6 * 60);
+    const int minute = t.tm_hour * 60 + t.tm_min;
+    if (clock_ok) kids_ui_bedtime(minute >= settings_[KIDS_SET_BEDTIME] || minute < 6 * 60);
+}
+
+void GuoguoDisplay::ReportStatus(bool clock_ok, const struct tm& t) {
+    auto& wifi = WifiManager::GetInstance();
+    kids_status_t st = {};
+    st.battery = sensors_.battery();
+    st.charging = sensors_.charging();
+    st.minute = clock_ok ? t.tm_hour * 60 + t.tm_min : -1;
+    if (wifi.IsConnected()) {
+        const int rssi = wifi.GetRssi();
+        st.signal = rssi >= -62 ? 3 : rssi >= -74 ? 2 : 1;
+        strlcpy(st.ssid, wifi.GetSsid().c_str(), sizeof(st.ssid));
     }
+    // 连着 Wi-Fi 但还没和服务器说上话，也不能聊天，孩子点小伙伴时要告诉他
+    const DeviceState state = Application::GetInstance().GetDeviceState();
+    kids_ui_offline(st.signal == 0 || state == kDeviceStateStarting || ForAdults(state));
+    kids_ui_status(&st);
+}
+
+void GuoguoDisplay::ChangeSetting(kids_setting_t id, int value) {
+    settings_[id] = value;
+    unsaved_ |= 1u << id;
+    if (id == KIDS_SET_VOLUME) Application::GetInstance().Schedule([value] { self->codec_->SetMaxVolume(value); });
+    else if (id == KIDS_SET_BRIGHT) Board::GetInstance().GetBacklight()->SetBrightness(static_cast<uint8_t>(value));
+}
+
+// 在主任务里做：开关网页服务、重新看卡上有什么，都不能卡住界面
+void GuoguoDisplay::SwitchTransfer(bool on) {
+    auto& board = Board::GetInstance();
+    if (on) {
+        const bool ok = transfer_->Start();
+        if (ok) board.SetPowerSaveLevel(PowerSaveLevel::PERFORMANCE);
+        const std::string address = WifiManager::GetInstance().GetIpAddress();
+        DisplayLockGuard lock(this);
+        shown_files_ = 0;
+        shown_permille_ = -1;
+        kids_ui_transfer(ok ? address.c_str() : nullptr, content_->card() ? transfer_->code() : nullptr);
+        return;
+    }
+    if (!transfer_->running()) return;
+    transfer_->Stop();
+    board.SetPowerSaveLevel(PowerSaveLevel::LOW_POWER);
+    if (!transfer_->changed()) return;
+    auto files = content_->Scan();
+    DisplayLockGuard lock(this);
+    content_->Use(std::move(files));
+}
+
+void GuoguoDisplay::ExpectHotspot() {
+    expect_hotspot_ = true;
+    auto& wifi = WifiManager::GetInstance();
+    if (!ready_ || !wifi.IsConfigMode()) return;
+    DisplayLockGuard lock(this);      // 热点早就开着，马上显示
+    hotspot_shown_ = true;
+    kids_ui_hotspot(wifi.GetApSsid().c_str());
+}
+
+void GuoguoDisplay::CloseHotspot() {
+    expect_hotspot_ = false;
+    if (!SsidManager::GetInstance().GetSsidList().empty()) Application::GetInstance().Schedule([] { WifiManager::GetInstance().StopConfigAp(); });      // 会自己连回去
+}
+
+// 大人开了热点又走开了：三分钟没有手机连上来就收起来，不然玩具一直没有网
+void GuoguoDisplay::WatchHotspot() {
+    wifi_sta_list_t phones = {};
+    if (!WifiManager::GetInstance().IsConfigMode() || (esp_wifi_ap_get_sta_list(&phones) == ESP_OK && phones.num > 0)) hotspot_seconds_ = 0;
+    else if (++hotspot_seconds_ == 180) CloseHotspot();
 }
 
 void GuoguoDisplay::SaveInt(const char* key, int value) {
@@ -303,11 +404,19 @@ static std::string SixDigits(const char* s) {
 void GuoguoDisplay::SetChatMessage(const char* role, const char* content) {
     if (!content || !content[0]) return;
     if (strcmp(role, "user") == 0) heard_ = true;      // 听懂了，正在想怎么回答
-    if (!ready_ || strcmp(role, "system") != 0 || !ForAdults(Application::GetInstance().GetDeviceState())) return;
+    const DeviceState state = Application::GetInstance().GetDeviceState();
+    if (!ready_ || strcmp(role, "system") != 0 || !ForAdults(state)) return;
+    if (state == kDeviceStateWifiConfiguring) {
+        // 存过 Wi-Fi 又没人要换，就不该有热点：多半是大人点了“换一个 Wi-Fi”马上又退出了
+        if (expect_hotspot_ || SsidManager::GetInstance().GetSsidList().empty()) ExpectHotspot();
+        else CloseHotspot();
+        return;
+    }
+    const std::string code = SixDigits(content);
+    if (state == kDeviceStateActivating && code.empty()) return;      // 服务器连不上之类的事不弹出来，设置的“网络”页里看得到
     DisplayLockGuard lock(this);
     notice_shown_ = true;
-    if (Application::GetInstance().GetDeviceState() == kDeviceStateUpgrading && strcmp(kids_ui_current(), "home") != 0) kids_ui_open("home");      // 升级完会重启，先停下手里的游戏
-    const std::string code = SixDigits(content);
+    if (state == kDeviceStateUpgrading && strcmp(kids_ui_current(), "home") != 0) kids_ui_open("home");      // 升级完会重启，先停下手里的游戏
     if (code.empty()) kids_ui_notice(content, &BUILTIN_TEXT_FONT);
     else kids_ui_activation(code.c_str());      // 服务器给的整句话里有内置字体没有的字，只取数字
 }

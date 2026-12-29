@@ -63,11 +63,13 @@ patch('main/Kconfig.projbuild', [
 
 run(process.execPath, [at('tools/art.mjs')]);
 run(process.execPath, [at('tools/fonts.mjs')]);
+run('python', ['-X', 'utf8', at('tools/voice.py')]);
+run(process.execPath, [at('tools/web.mjs'), '--pack']);
 mkdirSync(BOARD, { recursive: true });
 const wanted = new Map();
-for (const [dir, ext] of [['firmware/board', /./], ['ui', /\.[ch]$/], ['build/fonts', /\.c$/]])
+for (const [dir, ext] of [['firmware/board', /./], ['ui', /\.[ch]$/], ['build/fonts', /\.c$/], ['build/web', /\.h$/]])
   for (const f of readdirSync(at(dir))) if (ext.test(f)) wanted.set(f, at(dir, f));
-wanted.set('art-ui.bin', at('build/art-ui.bin'));
+for (const f of ['art.bin', 'voice.bin']) wanted.set(f, at('build', f));
 for (const f of readdirSync(BOARD)) if (!wanted.has(f)) rmSync(join(BOARD, f));
 for (const [f, src] of wanted) {      // 内容没变就不动，避免无谓的重新编译
   const dst = join(BOARD, f), data = readFileSync(src);

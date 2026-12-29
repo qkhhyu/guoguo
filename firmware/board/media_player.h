@@ -1,5 +1,5 @@
-// 本地声音：SD 卡里的故事，以及界面要念的短句和提示音。
-// 一个后台任务负责读卡、解码和播放。故事被打断后记得位置，可以接着讲。
+// 本地声音：存储卡里的故事、Flash 里自带的故事和界面短句，还有提示音。
+// 一个后台任务负责读取、解码和播放。故事被打断后记得位置，可以接着讲。
 #pragma once
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
@@ -18,11 +18,12 @@ public:
     ~MediaPlayer();
 
     // 以下函数都立即返回，可在任何任务里调用
-    void PlayStory(const std::string& path);
+    void PlayStory(const std::string& path);      // 存储卡上的文件，或者 ClipPath() 给出的自带录音
     void PauseStory();
     void ResumeStory();
     void StopStory();
-    void Say(const std::string& text);      // 播放预先录好的句子，找不到录音就只打印日志
+    void Say(const std::string& text);      // 播放录好的句子：先找存储卡，再找 Flash。都没有就只打印日志
+    void Announce(const std::string& title, const std::string& story);      // 念故事的名字。没有录音就放几秒开头，让孩子听出来是哪个
     void Beep(int from_hz, int to_hz, int ms);
     void StopPrompt();
 
@@ -32,10 +33,11 @@ public:
     std::function<void(int permille)> on_progress;
     std::function<void()> on_ended;
 
-    static std::string PromptPath(const std::string& text);      // 句子对应的录音文件，不含扩展名
+    static uint32_t Hash(const std::string& text);                   // 每句话的录音都用它的哈希起名
+    static std::string ClipPath(const std::string& text);            // Flash 里这句话的录音
 
 private:
-    enum class Cmd : uint8_t { kPlayStory, kPauseStory, kResumeStory, kStopStory, kSay, kBeep, kStopPrompt };
+    enum class Cmd : uint8_t { kPlayStory, kPauseStory, kResumeStory, kStopStory, kSay, kAnnounce, kBeep, kStopPrompt };
     struct Message {
         Cmd cmd;
         int a, b, c;
@@ -44,10 +46,13 @@ private:
     void Send(Cmd cmd, const std::string* text = nullptr, int a = 0, int b = 0, int c = 0);
     void Run();
     void Handle(const Message& m);
+    bool OpenPrompt(const std::string& text);
     void PlayTone(int from_hz, int to_hz, int ms);
 
     GuoguoCodec* codec_;
     QueueHandle_t queue_;
+    const uint8_t* voice_;      // 语音包
     std::unique_ptr<Track> story_, prompt_;
+    int prompt_left_ = 0;       // 还能放多少个采样，用来只放故事的开头；0 表示不限
     std::atomic<bool> story_playing_{false};
 };
