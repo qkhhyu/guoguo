@@ -25,8 +25,10 @@
 ## 改固件
 
 1. 改 `firmware/board/`。不要直接改 `.deps/xiaozhi`，下次构建会被覆盖；必须动小智代码时，加到 `tools/firmware.mjs` 的 `patch()`。
-2. `node tools/firmware.mjs`，编译但不烧录。电脑内存紧张时会自动减少并行；`JOBS=2` 可以再降。
-3. `python tools/sdcard.py --sample` 生成一份示例 SD 卡内容。
+2. `node tools/syntax.mjs`，几十秒内只检查我们自己的文件。
+3. `node tools/firmware.mjs`，完整编译但不烧录。第一次约 20 分钟，之后只编改动的部分。电脑内存紧张时会自动减少并行；`JOBS=2` 可以再降。
+4. 改了纯逻辑函数，运行 `python tools/hosttest.py` 在电脑上对照。
+5. `python tools/sdcard.py --sample` 生成一份示例 SD 卡内容。
 
 依赖都在 `.deps/`，缺了运行 `bash tools/setup.sh`。ESP-IDF 6.1.1 在 `E:\Espressif`，换位置用环境变量 `GUOGUO_IDF` 和 `GUOGUO_IDF_TOOLS`。
 

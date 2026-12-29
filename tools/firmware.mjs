@@ -93,12 +93,14 @@ b._run_idf = lambda *a, **k: None if a == ('build',) else run(*a, **k)
 b.merge_bin = lambda *a, **k: None
 b.main(['guoguo/guoguo-185b', '--name', 'guoguo-185b', '--language', 'zh-CN'])
 `);
-const stamp = join(XZ, 'build/guoguo-configured'), key = createHash('sha256').update([...wanted].filter(([f]) => /\.(json|csv|cmake)$/.test(f)).map(([, p]) => readFileSync(p, 'utf8')).join('') + [...wanted.keys()].join() + readFileSync(fileURLToPath(import.meta.url), 'utf8')).digest('hex');
+const stamp = join(XZ, 'build/guoguo-configured'), key = createHash('sha256').update([...wanted].filter(([f]) => /\.(json|csv|cmake)$/.test(f)).map(([, p]) => readFileSync(p, 'utf8')).join('') + [...wanted.keys()].join() + ['main/CMakeLists.txt', 'main/Kconfig.projbuild'].map(f => readFileSync(join(XZ, f), 'utf8')).join('')).digest('hex');
+if (process.argv.includes('--configured')) writeFileSync(stamp, key);      // 只在确认配置没变时用，跳过配置
 if (!existsSync(join(XZ, 'build/build.ninja')) || !existsSync(stamp) || readFileSync(stamp, 'utf8') !== key) {      // 配置要好几分钟，没变就跳过
   idf('python build-configure.py');
   writeFileSync(stamp, key);
 }
-idf(`ninja -C build -j ${jobsC} cmake_object_order_depends_target___idf_main`, `ninja -C build -j ${jobsCxx} all`, 'idf.py merge-bin', 'idf.py size');
+// lang_header：小智的语言头文件是编译途中生成的，并行少时会来不及，先生成
+idf(`ninja -C build -j ${jobsC} cmake_object_order_depends_target___idf_main esp-idf/main/lang_header`, `ninja -C build -j ${jobsCxx} all`, 'idf.py merge-bin', 'idf.py size');
 
 const size = readFileSync(join(XZ, 'build/xiaozhi.bin')).length, slot = 0x3f0000;
 console.log(`\n固件 ${(size / 1048576).toFixed(2)} MB，占程序分区 ${(size / slot * 100).toFixed(0)}%。还没有烧录。`);
