@@ -43,9 +43,18 @@ public:
     // 家长设的最大音量，对话里让它"大声点"也不会超过
     void SetMaxVolume(int percent) {
         max_volume_ = percent;
-        if (output_volume() > percent) SetOutputVolume(percent);
+        if (output_enabled()) SetOutputVolume(percent);      // 喇叭没打开时设音量会报错，留到 EnableOutput 再生效
+        else output_volume_ = std::min(output_volume_, percent);
     }
-    void SetOutputVolume(int volume) override { BoxAudioCodec::SetOutputVolume(std::min(volume, max_volume_.load())); }
+    void SetOutputVolume(int volume) override {
+        volume = std::min(volume, max_volume_.load());
+        if (output_enabled()) BoxAudioCodec::SetOutputVolume(volume);
+        else AudioCodec::SetOutputVolume(volume);
+    }
+    void Start() override {
+        BoxAudioCodec::Start();      // 会从设置里读回上次的音量
+        output_volume_ = std::min(output_volume_, max_volume_.load());
+    }
 
     int output_level() const { return output_level_; }
     int input_level() const { return input_level_; }

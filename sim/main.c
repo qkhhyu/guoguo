@@ -114,6 +114,7 @@ EXPORT(ui_current) const char *ui_current(void) { return kids_ui_current(); }
 EXPORT(ui_voice) void ui_voice(int s) { kids_ui_voice((kids_voice_t)s); }
 EXPORT(ui_level) void ui_level(int v) { kids_ui_voice_level(v); }
 EXPORT(ui_theme) void ui_theme(int i) { kids_ui_theme(i ? "persimmon" : "strawberry"); }
+EXPORT(ui_code) void ui_code(int on) { if (on) kids_ui_activation("580316"); else kids_ui_notice(NULL, NULL); }
 EXPORT(ui_empty) void ui_empty(int on) { empty = on; }      /* 模拟没插 SD 卡 */
 EXPORT(ui_offline) void ui_offline(int on) { kids_ui_offline(on); }
 EXPORT(ui_bedtime) void ui_bedtime(int on) { kids_ui_bedtime(on); }

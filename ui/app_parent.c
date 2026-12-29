@@ -151,4 +151,14 @@ static void parent_open(lv_obj_t *root)
     }
 }
 
+/* 激活卡片放在这里，是因为字库只收集本文件里的字 */
+void kids_ui_activation(const char *code)
+{
+    lv_obj_t *o = ui_notice_open();
+    text(o, &font_cn_26, INK, 58, "请大人来激活");
+    text(o, &font_num_64, T->main, 108, code);
+    text(o, &font_cn_26, 0x8A6A50, 192, "打开 xiaozhi.me");
+    text(o, &font_cn_26, 0x8A6A50, 228, "添加设备 输入数字");
+}
+
 const app_def_t APP_PARENT = {.name = "parent", .home_button = true, .open = parent_open};

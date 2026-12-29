@@ -2,7 +2,7 @@
 // 1. 取固定版本的小智源码到 .deps/xiaozhi（只在第一次）
 // 2. 把 firmware/board、ui、字库和图包放进去，登记成一个新板型。小智自己的代码只改下面 patch() 列出的几处
 // 3. 用 ESP-IDF 6.1.1 编译。只编译，不烧录
-// 选项：--prepare 只做前两步
+// 选项：--prepare 只做前两步。改完代码想快速查错，用 node tools/syntax.mjs
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { freemem } from 'node:os';
@@ -38,19 +38,16 @@ function patch(file, edits) {
   }
   write(path, s);
 }
-// 编译进程太多会耗尽内存，用 ninja 的任务池限制数量
-patch('CMakeLists.txt', [['include($ENV{IDF_PATH}/tools/cmake/project.cmake)', `if(DEFINED ENV{GUOGUO_JOBS})
-    set_property(GLOBAL PROPERTY JOB_POOLS compile=$ENV{GUOGUO_JOBS} link=1)
-    set(CMAKE_JOB_POOL_COMPILE compile)
-    set(CMAKE_JOB_POOL_LINK link)
-endif()
-include($ENV{IDF_PATH}/tools/cmake/project.cmake)`]]);
 patch('main/CMakeLists.txt', [
   ['elseif(CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_LCD_1_85B)\n', `elseif(CONFIG_BOARD_TYPE_GUOGUO_185B)
     set(BOARD_DIR "guoguo/guoguo-185b")
     set(BUILTIN_TEXT_FONT font_noto_sans_basic_20_4)
     set(BUILTIN_ICON_FONT font_material_symbols_20_4)
 elseif(CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_LCD_1_85B)\n`],
+  ['# 九川 ESP32-S3 板载 TF 卡走 SDMMC 1-bit 模式\n', `if(CONFIG_BOARD_TYPE_GUOGUO_185B)
+    list(APPEND MAIN_PRIV_REQUIRES_EXTRA esp_driver_sdmmc sdmmc)
+endif()
+# 九川 ESP32-S3 板载 TF 卡走 SDMMC 1-bit 模式\n`],
   ['partition_table_get_partition_info(size "--partition-name assets" "size")\n', `if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     include("\${CMAKE_CURRENT_SOURCE_DIR}/boards/\${BOARD_DIR}/board.cmake" OPTIONAL)
 endif()
@@ -80,11 +77,28 @@ console.log(`板型已就绪：${wanted.size} 个文件`);
 if (process.argv.includes('--prepare')) process.exit(0);
 
 // ---------- 3. 编译 ----------
-const jobs = process.env.JOBS || (freemem() > 10 * 1024 ** 3 ? '8' : '3');
-const env = { ...process.env, IDF_TOOLS_PATH: IDF_TOOLS, GUOGUO_JOBS: jobs, PYTHONUTF8: '1', IDF_COMPONENT_CACHE_PATH: join(dirname(IDF), 'component-cache') };
+// 依赖库多是 C，每个进程几十 MB；主程序是 C++，每个几百 MB。分两段限制并行，免得耗尽电脑内存
+const roomy = freemem() > 10 * 1024 ** 3, jobsC = process.env.JOBS || (roomy ? 10 : 5), jobsCxx = process.env.JOBS || (roomy ? 6 : 2);
+const env = { ...process.env, IDF_TOOLS_PATH: IDF_TOOLS, PYTHONUTF8: '1', IDF_COMPONENT_CACHE_PATH: join(dirname(IDF), 'component-cache') };
 delete env.MSYSTEM;
-const script = `$ErrorActionPreference='Stop'; . '${join(IDF, 'export.ps1')}' | Out-Null; $ErrorActionPreference='Continue'; Set-Location '${XZ}'; python scripts/build.py guoguo/guoguo-185b --name guoguo-185b --language zh-CN; exit $LASTEXITCODE`;
-run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script], { env });
+const idf = (...cmds) => run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
+  `$ErrorActionPreference='Stop'; . '${join(IDF, 'export.ps1')}' | Out-Null; $ErrorActionPreference='Continue'; Set-Location '${XZ}'; ${cmds.map(c => `${c}; if ($LASTEXITCODE) { exit $LASTEXITCODE }`).join('; ')}`], { env });
 
-const bin = join(XZ, 'build/xiaozhi.bin'), size = readFileSync(bin).length, slot = 0x3f0000;
+// 借用小智的构建脚本完成配置（板型、语言、唤醒词），编译改由下面控制
+writeFileSync(join(XZ, 'build-configure.py'), `import sys
+sys.path.insert(0, 'scripts')
+import build as b
+run = b._run_idf
+b._run_idf = lambda *a, **k: None if a == ('build',) else run(*a, **k)
+b.merge_bin = lambda *a, **k: None
+b.main(['guoguo/guoguo-185b', '--name', 'guoguo-185b', '--language', 'zh-CN'])
+`);
+const stamp = join(XZ, 'build/guoguo-configured'), key = createHash('sha256').update([...wanted].filter(([f]) => /\.(json|csv|cmake)$/.test(f)).map(([, p]) => readFileSync(p, 'utf8')).join('') + [...wanted.keys()].join() + readFileSync(fileURLToPath(import.meta.url), 'utf8')).digest('hex');
+if (!existsSync(join(XZ, 'build/build.ninja')) || !existsSync(stamp) || readFileSync(stamp, 'utf8') !== key) {      // 配置要好几分钟，没变就跳过
+  idf('python build-configure.py');
+  writeFileSync(stamp, key);
+}
+idf(`ninja -C build -j ${jobsC} cmake_object_order_depends_target___idf_main`, `ninja -C build -j ${jobsCxx} all`, 'idf.py merge-bin', 'idf.py size');
+
+const size = readFileSync(join(XZ, 'build/xiaozhi.bin')).length, slot = 0x3f0000;
 console.log(`\n固件 ${(size / 1048576).toFixed(2)} MB，占程序分区 ${(size / slot * 100).toFixed(0)}%。还没有烧录。`);

@@ -8,6 +8,7 @@
 #include <esp_log.h>
 #include <esp_timer.h>
 #include <esp_vfs_fat.h>
+#include <src/misc/cache/instance/lv_image_cache.h>      // LVGL 没有把它放进公开头文件
 
 #include <algorithm>
 #include <cstring>

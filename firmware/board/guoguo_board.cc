@@ -137,7 +137,11 @@ private:
 
     // 触摸坏了也要能开机，至少还能对话
     esp_lcd_touch_handle_t InitializeTouch() {
-        esp_lcd_panel_io_i2c_config_t io_cfg = ESP_LCD_TOUCH_IO_I2C_CST816S_CONFIG();
+        esp_lcd_panel_io_i2c_config_t io_cfg = {};      // 组件自带的宏只能在 C 里用，这里逐项写
+        io_cfg.dev_addr = ESP_LCD_TOUCH_IO_I2C_CST816S_ADDRESS;
+        io_cfg.control_phase_bytes = 1;
+        io_cfg.lcd_cmd_bits = 8;
+        io_cfg.flags.disable_control_phase = 1;
         io_cfg.scl_speed_hz = 400 * 1000;
         esp_lcd_panel_io_handle_t io = nullptr;
         esp_lcd_touch_handle_t touch = nullptr;

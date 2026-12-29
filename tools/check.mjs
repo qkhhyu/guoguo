@@ -123,6 +123,9 @@ const HOME = [180, 336];
     ui.tap(...HOME); ui.run(900);
   }
   ok('没有内容也能回桌面', ui.app() === 'home');
+  ui.ex.ui_code(1); ui.run(200); snap(); ui.tap(180, 180); ui.run(300);
+  ok('激活提示会挡住下面的操作', ui.app() === 'home' && ui.log.filter(l => l[0] === 'talk').length === t0);
+  ui.ex.ui_code(0); ui.run(200);
   sheet(dir + '5-themes.png', shots);
 }
 

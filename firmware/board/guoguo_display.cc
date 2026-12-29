@@ -11,6 +11,7 @@
 #include <esp_log.h>
 #include <esp_lvgl_port.h>
 #include <esp_partition.h>
+#include <esp_random.h>
 #include <wifi_manager.h>
 
 #include <cstring>
@@ -277,13 +278,25 @@ bool GuoguoDisplay::SetEmotion(const char* emotion) {
     return true;
 }
 
+static std::string SixDigits(const char* s) {
+    std::string run;
+    for (;; s++) {
+        if (*s >= '0' && *s <= '9') { run += *s; continue; }
+        if (run.size() == 6) return run;
+        run.clear();
+        if (!*s) return run;
+    }
+}
+
 void GuoguoDisplay::SetChatMessage(const char* role, const char* content) {
     if (!content || !content[0]) return;
     if (strcmp(role, "user") == 0) heard_ = true;      // 听懂了，正在想怎么回答
     if (!ready_ || strcmp(role, "system") != 0 || !ForAdults(Application::GetInstance().GetDeviceState())) return;
     DisplayLockGuard lock(this);
     notice_shown_ = true;
-    kids_ui_notice(content, &BUILTIN_TEXT_FONT);
+    const std::string code = SixDigits(content);
+    if (code.empty()) kids_ui_notice(content, &BUILTIN_TEXT_FONT);
+    else kids_ui_activation(code.c_str());      // 服务器给的整句话里有内置字体没有的字，只取数字
 }
 
 void GuoguoDisplay::ClearChatMessages() { heard_ = false; }

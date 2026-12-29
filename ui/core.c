@@ -257,14 +257,25 @@ const lv_image_dsc_t *kids_ui_blank_cover(void) { return art(ART_HOME_MOON); }
 const char *kids_ui_theme_name(void) { return T->name; }
 void kids_ui_offline(bool on) { S.offline = on; }
 
-void kids_ui_notice(const char *text, const lv_font_t *font)
+static void notice_close(void)
 {
     if (notice) lv_obj_delete(notice);
     notice = NULL;
-    if (!text || !text[0]) return;
+}
+
+lv_obj_t *ui_notice_open(void)
+{
+    notice_close();
     notice = ui_dot(lv_layer_top(), MID, MID, SCR, SCR, 0xFFF6E6);
     lv_obj_add_flag(notice, LV_OBJ_FLAG_CLICKABLE);      /* 挡住下面的触摸 */
     ui_img(notice, art(T->button), MID - 66, SCR - 66);
+    return notice;
+}
+
+void kids_ui_notice(const char *text, const lv_font_t *font)
+{
+    if (!text || !text[0]) { notice_close(); return; }
+    ui_notice_open();
     lv_obj_t *l = lv_label_create(notice);
     lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(l, 262);

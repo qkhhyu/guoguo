@@ -5,6 +5,10 @@
 #include <stdint.h>
 #include "lvgl.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef enum { KIDS_STORY, KIDS_PHOTO, KIDS_SHOW } kids_media_t;
 typedef enum { KIDS_PLAY, KIDS_PAUSE, KIDS_STOP } kids_cmd_t;
 typedef enum { KIDS_SFX_TAP, KIDS_SFX_SWIPE, KIDS_SFX_POP, KIDS_SFX_STAR, KIDS_SFX_WIN, KIDS_SFX_CURTAIN, KIDS_SFX_SHUTTER } kids_sfx_t;
@@ -40,8 +44,13 @@ const lv_image_dsc_t *kids_ui_blank_cover(void);   /* 没有封面时用的默�
 void kids_ui_set(kids_setting_t id, int value);
 /* 给大人看的文字：配网步骤、激活码。传 NULL 关闭。字体由宿主提供，要包含这些字。 */
 void kids_ui_notice(const char *text, const lv_font_t *font);
+void kids_ui_activation(const char *code);      /* 第一次联网要输入的 6 位数字。用 kids_ui_notice(NULL, NULL) 关闭 */
 bool kids_ui_theme(const char *id);           /* "strawberry" 或 "persimmon"。会通过 setting 回调请宿主保存 */
 const char *kids_ui_theme_name(void);         /* 小伙伴的中文名，如"小草莓" */
 void kids_ui_offline(bool on);                /* 断网：点小伙伴时改为提议离线玩法 */
 void kids_ui_bedtime(bool on);                /* 晚安时间：只留小伙伴和故事 */
 void kids_ui_time_up(bool on);                /* 今天的时间用完了 */
+
+#ifdef __cplusplus
+}
+#endif
