@@ -67,6 +67,13 @@ typedef enum {
     ART_CARROT_EMPTY,
     ART_BUNNY,
     ART_HEART,
+    ART_ICON_SOUND,
+    ART_ICON_SUN,
+    ART_ICON_CLOCK,
+    ART_ICON_FRIEND,
+    ART_ICON_WIFI,
+    ART_ICON_MEDIA,
+    ART_LOW_BATTERY,
     ART_STORY_0,
     ART_STORY_1,
     ART_STORY_2,
@@ -77,6 +84,5 @@ typedef enum {
     ART_SHOW_1,
     ART_SHOW_FISH,
     ART_SHOW_TRAIN,
-    ART_COUNT,
-    ART_UI_COUNT = 66
+    ART_COUNT
 } art_id_t;

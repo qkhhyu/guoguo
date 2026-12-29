@@ -5,6 +5,7 @@ import { persimmon } from './persimmon.mjs';
 import { strawberry } from './strawberry.mjs';
 import { bunny, bunnyFriend, carrot, carrotGhost } from './bunny.mjs';
 import { garden } from './garden.mjs';
+import { parent } from './parent.mjs';
 
 const FULL = 360;
 const disc = (fill) => `<rect width="360" height="360" fill="#000"/><circle cx="180" cy="180" r="180" fill="${fill}"/>`;
@@ -118,4 +119,5 @@ export const UI_ART = [
   ['carrot_empty', 40, 40, 1, carrotGhost(20, 22, 0.47, 24)],
   ['bunny', 130, 196, 1, bunny(65, 184, 0.92)],
   ['heart', 48, 48, 1, heart],
+  ...parent,
 ];

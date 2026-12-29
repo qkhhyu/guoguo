@@ -46,8 +46,8 @@ small{display:block;font-size:14px;margin-top:22px;max-width:36em}
 <h2>替孩子对它说</h2>
 <div class="row talk" id="talk"></div>
 <h2>大人可以试试</h2>
-<div class="row"><button id="fruit">换成小柿子</button><button id="bed" aria-pressed="false">到睡觉时间了</button><button id="done" aria-pressed="false">今天玩够了</button><button id="net" aria-pressed="false">断网</button><button id="mute" aria-pressed="false">打开声音</button></div>
-<small>按住它头顶 1.5 秒，可以进入家长设置。画面由准备上板的同一份代码绘制；故事、照片和动画是示例，默认没有声音，打开后由浏览器朗读；对话是预设的，没有接 AI。</small>
+<div class="row"><button id="fruit">换成小柿子</button><button id="bed" aria-pressed="false">到睡觉时间了</button><button id="done" aria-pressed="false">今天玩够了</button><button id="net" aria-pressed="false">断网</button><button id="low" aria-pressed="false">快没电了</button><button id="mute" aria-pressed="false">打开声音</button></div>
+<small>按住它头顶 1.5 秒，答一道乘法题，就能进入家长设置。画面、故事、照片和动画都和板子里的一样；对话是预设的，没有接 AI；默认没有声音，打开后由浏览器朗读。</small>
 </section>
 </main>
 <script>
@@ -83,7 +83,7 @@ function say(text){
   const id=++speaking;
   try{speechSynthesis.cancel()}catch{}
   if(!text)return Promise.resolve();
-  cap.textContent=text;
+  cap.textContent=text.length>60?text.slice(0,54)+'……':text;
   const read=wait(500+text.length*170);
   if(muted||!ac||!voice)return read;
   return Promise.race([wait(1500+text.length*420),new Promise(r=>{const u=new SpeechSynthesisUtterance(text);u.lang='zh-CN';u.voice=voice;u.rate=.95;u.pitch=1.35;u.onend=r;u.onerror=()=>read.then(r);if(id===speaking)speechSynthesis.speak(u)})]);
@@ -93,6 +93,8 @@ let ex,mood=0,turn=0,bed=false,done=false,kind=0,off=false;
 const NAMES=['小草莓','小柿子','小兔子'],MAIN=['#F2505E','#F5822A','#FF8FA6'],ABOUT=['红红的，甜甜的','圆圆的，甜甜的','耳朵长长的，最爱吃胡萝卜'],who=()=>NAMES[kind],other=()=>(kind+1)%NAMES.length;
 const str=p=>{const m=new Uint8Array(ex.memory.buffer);let e=p;while(m[e])e++;return new TextDecoder().decode(m.subarray(p,e))};
 const setMood=m=>{mood=m;ex.ui_voice(m)};
+let low=false;
+const status=()=>{const d=new Date;ex.ui_status(low?9:82,0,d.getHours()*60+d.getMinutes(),off?0:3)};
 
 const TALK=[['我想听故事','好呀，我们去找月亮听故事',1],['我要拔萝卜','好呀，拔萝卜去啰',5],['我要玩游戏','来吧，我们戳泡泡',2],['看看照片','咔嚓，照片在这里',3],['放动画片','小剧场要开演啦',4],['你叫什么名字',()=>`我叫${who()}，${ABOUT[kind]}，你呢？`,0]];
 async function converse(heard,reply,app){
@@ -118,7 +120,7 @@ async function listen(){
 const bytes=async s=>new Uint8Array(await new Response(new Blob([Uint8Array.from(atob(s),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
 (async()=>{
   const[w,a]=await Promise.all([bytes(WASM),bytes(ART)]);
-  const env={say:p=>{say(str(p))},sfx:i=>SFX[i]?.(),talk:()=>{listen()},log:p=>console.warn(str(p)),setting:(i,v)=>{if(i===3)fruitChanged(v)}};
+  const env={say:p=>{say(str(p))},sfx:i=>SFX[i]?.(),talk:()=>{listen()},log:p=>console.warn(str(p)),setting:(i,v)=>{if(i===3)fruitChanged(v)},event:()=>{}};
   ex=(await WebAssembly.instantiate(w,{env,wasi_snapshot_preview1:new Proxy({},{get:(_,k)=>k==='proc_exit'?()=>{throw new Error('界面程序中止')}:()=>0})})).instance.exports;
   ex._initialize?.();
   const p=ex.ui_alloc(a.length);new Uint8Array(ex.memory.buffer).set(a,p);
@@ -126,6 +128,7 @@ const bytes=async s=>new Uint8Array(await new Response(new Blob([Uint8Array.from
   const ctx=cv.getContext('2d'),im=ctx.createImageData(360,360),out=new Uint32Array(im.data.buffer),lut=new Uint32Array(65536);
   for(let v=0;v<65536;v++)lut[v]=0xff000000|((v&31)*255/31|0)<<16|((v>>5&63)*255/63|0)<<8|((v>>11)*255/31|0);
   let last=performance.now(),k=0;
+  status();setInterval(status,5000);
   const frame=now=>{
     const ms=Math.min(60,Math.round(now-last));
     if(ms>0){
@@ -154,7 +157,8 @@ const flip=(b,v)=>b.setAttribute('aria-pressed',v);
 $('bed').onclick=e=>{if(!ex)return;turn++;setMood(0);bed=!bed;flip(e.currentTarget,bed);ex.ui_bedtime(+bed);say(bed?`天黑啦，${who()}也困了。`:'天亮啦，早上好！')};
 function fruitChanged(v){kind=v;tree(v);document.documentElement.style.setProperty('--main',MAIN[v]);$('fruit').textContent='换成'+NAMES[other()]}
 $('fruit').onclick=()=>{if(!ex)return;turn++;setMood(0);ex.ui_theme(other());setTimeout(()=>say(`你好呀，我是${who()}`),700)};
-$('net').onclick=e=>{if(!ex)return;off=!off;flip(e.currentTarget,off);ex.ui_offline(+off);cap.textContent=off?'网断了。点一下它，看它怎么说。':'网络恢复了。'};
+$('net').onclick=e=>{if(!ex)return;off=!off;flip(e.currentTarget,off);ex.ui_offline(+off);status();cap.textContent=off?'网断了。点一下它，看它怎么说。':'网络恢复了。'};
+$('low').onclick=e=>{if(!ex)return;low=!low;flip(e.currentTarget,low);status();if(!low)say('谢谢你，我吃饱啦！')};
 $('done').onclick=e=>{if(!ex)return;turn++;setMood(0);done=!done;flip(e.currentTarget,done);ex.ui_time_up(+done);if(!done)say('又可以一起玩啦！')};
 $('mute').onclick=e=>{muted=!muted;flip(e.currentTarget,!muted);e.currentTarget.textContent=muted?'打开声音':'关掉声音';if(muted)try{speechSynthesis.cancel()}catch{}};
 }

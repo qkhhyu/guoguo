@@ -3,34 +3,12 @@
 #include "ui_internal.h"
 
 const kids_host_t *H;
-ui_state_t S = {.set = {60, 40, 20 * 60 + 30, 0}};
+ui_state_t S = {.set = {60, 40, 20 * 60 + 30, 0, 75}, .st = {.battery = -1, .minute = -1}};
 
-static lv_image_dsc_t *art_table;
 static const app_def_t *const APPS[] = {&APP_HOME, &APP_STORY, &APP_GARDEN, &APP_GAME, &APP_ALBUM, &APP_SHOW, &APP_PARENT};
 static const app_def_t *cur, *next;
 static lv_obj_t *root, *iris, *peek, *notice;
 static void (*iris_mid)(void);
-
-/* ---------- 图片 ---------- */
-typedef struct { uint16_t w, h; uint8_t alpha, pad[3]; uint32_t off, size; } art_entry_t;
-
-static bool art_bind(const uint8_t *bin)
-{
-    uint32_t n;
-    memcpy(&n, bin + 4, 4);
-    if (memcmp(bin, "ART1", 4) != 0 || (n != ART_UI_COUNT && n != ART_COUNT)) return false;      /* 板子上的图包不含示例图 */
-    art_table = lv_calloc(n, sizeof(*art_table));
-    const art_entry_t *e = (const art_entry_t *)(bin + 8);
-    for (uint32_t i = 0; i < n; i++, e++) {
-        art_table[i] = (lv_image_dsc_t){
-            .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = e->alpha ? LV_COLOR_FORMAT_RGB565A8 : LV_COLOR_FORMAT_RGB565,
-                       .w = e->w, .h = e->h, .stride = e->w * 2},
-            .data = bin + e->off, .data_size = e->size};
-    }
-    return true;
-}
-
-const lv_image_dsc_t *art(art_id_t id) { return &art_table[id]; }
 
 /* ---------- 小工具 ---------- */
 lv_obj_t *ui_layer(lv_obj_t *parent, int x, int y, int w, int h)
@@ -161,7 +139,7 @@ static void peek_remove(void)
     peek = NULL;
 }
 
-static void friend_button(lv_obj_t *parent, lv_event_cb_t clicked)
+void ui_add_friend_button(lv_obj_t *parent, lv_event_cb_t clicked)
 {
     const lv_image_dsc_t *im = art(T->button);
     ui_img(parent, im, MID - 66, SCR + 6 - im->header.h);
@@ -170,12 +148,19 @@ static void friend_button(lv_obj_t *parent, lv_event_cb_t clicked)
     lv_obj_set_ext_click_area(b, 14);
     lv_obj_add_event_cb(b, clicked, LV_EVENT_CLICKED, NULL);
 }
-void ui_add_home_button(lv_obj_t *parent) { friend_button(parent, home_clicked); }
+void ui_add_home_button(lv_obj_t *parent) { ui_add_friend_button(parent, home_clicked); }
+void ui_not_for_kids(void)
+{
+    H->say("这里是大人用的，我们去玩吧");
+    ui_go(&APP_HOME);
+}
 
 /* ---------- 给大人看的提示卡 ----------
  * 孩子正在玩时不弹出来，回到桌面才显示；点下面的小伙伴就收起来。没联网也不能挡着孩子玩。 */
+typedef enum { NOTE_TEXT, NOTE_CODE, NOTE_HOTSPOT } note_kind_t;
 static char note[240];
-static const lv_font_t *note_font;      /* NULL 表示 note 是激活码 */
+static const lv_font_t *note_font;
+static note_kind_t note_kind;
 static bool note_waiting;
 
 static void notice_close(void)
@@ -190,6 +175,7 @@ static void notice_clicked(lv_event_t *e)
     H->sfx(KIDS_SFX_TAP);
     if (notice) lv_obj_delete_async(notice);      /* 正在处理它里面按钮的点击，不能当场删 */
     notice = NULL;
+    if (note_kind == NOTE_HOTSPOT) H->wifi_setup(false);      /* 不换了，连回原来的 Wi-Fi */
 }
 
 static void notice_show(void)
@@ -198,9 +184,10 @@ static void notice_show(void)
     note_waiting = false;
     notice = ui_dot(lv_layer_top(), MID, MID, SCR, SCR, 0xFFF6E6);
     lv_obj_add_flag(notice, LV_OBJ_FLAG_CLICKABLE);      /* 挡住下面的触摸 */
-    friend_button(notice, notice_clicked);
+    ui_add_friend_button(notice, notice_clicked);
     if (iris) lv_obj_move_foreground(iris);
-    if (!note_font) { parent_activation_card(notice, note); return; }
+    if (note_kind == NOTE_CODE) { parent_activation_card(notice, note); return; }
+    if (note_kind == NOTE_HOTSPOT) { parent_hotspot_card(notice, note); return; }
     lv_obj_t *l = lv_label_create(notice);
     lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(l, 262);
@@ -212,11 +199,12 @@ static void notice_show(void)
     lv_obj_align(l, LV_ALIGN_CENTER, 0, -16);
 }
 
-static void notice_request(const char *text, const lv_font_t *font)
+static void notice_request(note_kind_t kind, const char *text, const lv_font_t *font)
 {
     lv_strlcpy(note, text, sizeof(note));
+    note_kind = kind;
     note_font = font;
-    if (cur == &APP_HOME && !iris) notice_show();
+    if ((cur == &APP_HOME || cur == &APP_PARENT) && !iris) notice_show();
     else note_waiting = true;
 }
 
@@ -229,7 +217,7 @@ static void app_switch(void)
     root = ui_layer(lv_screen_active(), 0, 0, SCR, SCR);
     cur->open(root);
     if (cur->home_button) ui_add_home_button(root);
-    if (cur == &APP_HOME && note_waiting) notice_show();
+    if ((cur == &APP_HOME || cur == &APP_PARENT) && note_waiting) notice_show();
 }
 
 void ui_go(const app_def_t *app)
@@ -307,15 +295,39 @@ bool kids_ui_theme(const char *id)
 }
 const lv_image_dsc_t *kids_ui_blank_cover(void) { return art(ART_HOME_MOON); }
 const char *kids_ui_theme_name(void) { return T->name; }
-void kids_ui_offline(bool on) { S.offline = on; }
+void kids_ui_offline(bool on)
+{
+    if (S.offline == on) return;
+    S.offline = on;
+    if (cur == &APP_PARENT) parent_status();
+}
 
 void kids_ui_notice(const char *text, const lv_font_t *font)
 {
-    if (text && text[0]) { notice_request(text, font); return; }
+    if (text && text[0]) { notice_request(NOTE_TEXT, text, font); return; }
     note_waiting = false;
     notice_close();
 }
-void kids_ui_activation(const char *code) { notice_request(code, NULL); }
+void kids_ui_activation(const char *code) { notice_request(NOTE_CODE, code, NULL); }
+void kids_ui_hotspot(const char *ssid) { notice_request(NOTE_HOTSPOT, ssid, NULL); }
+void kids_ui_transfer(const char *address, const char *code) { if (cur == &APP_PARENT) parent_transfer(address, code); }
+void kids_ui_received(int files, int permille) { if (cur == &APP_PARENT) parent_received(files, permille); }
+
+void kids_ui_status(const kids_status_t *st)
+{
+    static int warned = 100;      /* 上次提醒时是哪一档。每掉一档说一次，不反复催 */
+    const int step = st->battery > 5 ? LOW_BATTERY : 5;
+    if (st->battery < 0 || st->battery > LOW_BATTERY || st->charging) warned = 100;
+    else if (S.voice == KIDS_VOICE_IDLE && step < warned) {
+        warned = step;
+        H->say("我肚子饿啦，请大人给我充电吧");
+    }
+    const kids_status_t *o = &S.st;
+    if (o->battery == st->battery && o->charging == st->charging && o->minute == st->minute && o->signal == st->signal && strcmp(o->ssid, st->ssid) == 0) return;
+    S.st = *st;
+    if (cur == &APP_HOME) home_status();
+    else if (cur == &APP_PARENT) parent_status();
+}
 void kids_ui_story_progress(int permille) { if (cur == &APP_STORY) story_progress(permille); }
 void kids_ui_media_ended(void)
 {
@@ -327,13 +339,14 @@ void kids_ui_bedtime(bool on)
 {
     if (S.bedtime == on) return;
     S.bedtime = on;
-    ui_go(&APP_HOME);
+    if (cur != &APP_PARENT) ui_go(&APP_HOME);      /* 大人正在调设置，等他自己回桌面 */
 }
 
 void kids_ui_time_up(bool on)
 {
     if (S.time_up == on) return;
     S.time_up = on;
+    if (cur == &APP_PARENT) return;
     if (on) H->say("今天玩得真开心，让眼睛休息一下吧，明天见！");
     ui_go(&APP_HOME);
 }

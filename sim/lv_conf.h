@@ -14,6 +14,7 @@
 #define LV_LOG_PRINTF 0
 #define LV_USE_ASSERT_NULL 1
 #define LV_USE_ASSERT_MALLOC 1
+#define LV_USE_ASSERT_OBJ 1      /* 用到已经删掉的控件就当场停下。真机上会死机，电脑上不校验就发现不了 */
 #define LV_ASSERT_HANDLER_INCLUDE <stdlib.h>
 #define LV_ASSERT_HANDLER abort();
 #define LV_USE_THEME_DEFAULT 0

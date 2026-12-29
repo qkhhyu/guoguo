@@ -9,14 +9,14 @@ static lv_obj_t *root_, *view, *shade, *btn;
 static int index_;
 static bool playing, held;      /* held：因为孩子和小伙伴说话而暂停 */
 
-static void build(lv_obj_t *page, int i) { ui_img(page, H->cover(KIDS_STORY, i), 0, 0); }
-static void settle(int i) { index_ = i; H->say(H->title(KIDS_STORY, i)); }
+static void build(lv_obj_t *page, int i) { ui_img(page, media_cover(KIDS_STORY, i), 0, 0); }
+static void settle(int i) { index_ = i; media_announce(KIDS_STORY, i); }
 
 static void set_playing(bool on)
 {
     playing = on;
     ui_show(btn, !on);
-    H->media(KIDS_STORY, index_, on ? KIDS_PLAY : KIDS_PAUSE);
+    media_play(KIDS_STORY, index_, on ? KIDS_PLAY : KIDS_PAUSE);
 }
 
 static void view_clicked(lv_event_t *e)
@@ -53,9 +53,8 @@ static void tap(int i, lv_point_t p)
 static void covers(void)
 {
     if (view) { lv_obj_clean(root_); view = NULL; }
-    if (H->count(KIDS_STORY) == 0) { ui_img(root_, art(ART_BG_NIGHT), 0, 0); return; }
-    if (index_ >= H->count(KIDS_STORY)) index_ = 0;
-    const pager_def_t def = {.count = H->count(KIDS_STORY), .build = build, .settle = settle, .tap = tap};
+    if (index_ >= media_count(KIDS_STORY)) index_ = 0;
+    const pager_def_t def = {.count = media_count(KIDS_STORY), .build = build, .settle = settle, .tap = tap};
     pager_create(root_, &def, index_);
 }
 
@@ -72,7 +71,7 @@ static void story_open(lv_obj_t *root)
     playing = false;
     index_ = 0;
     covers();
-    H->say(H->count(KIDS_STORY) ? H->title(KIDS_STORY, index_) : "还没有故事，请爸爸妈妈放一些进来吧");
+    media_announce(KIDS_STORY, index_);
 }
 
 static void story_pause(void)
@@ -89,7 +88,7 @@ static void story_resume(void)
 
 static void story_close(void)
 {
-    if (view) H->media(KIDS_STORY, index_, KIDS_STOP);
+    if (view) media_play(KIDS_STORY, index_, KIDS_STOP);
     view = NULL;
     held = false;
 }

@@ -7,7 +7,7 @@ export async function boot(seed = 7) {
   const log = [];
   let ex;
   const str = (p) => { const m = new Uint8Array(ex.memory.buffer); let e = p; while (m[e]) e++; return new TextDecoder().decode(m.subarray(p, e)); };
-  const env = { say: (p) => log.push(['say', str(p)]), sfx: (i) => log.push(['sfx', i]), talk: () => log.push(['talk']), log: (p) => log.push(['log', str(p).trim()]), setting: (i, v) => log.push(['setting', i, v]) };
+  const env = { say: (p) => log.push(['say', str(p)]), sfx: (i) => log.push(['sfx', i]), talk: () => log.push(['talk']), log: (p) => log.push(['log', str(p).trim()]), setting: (i, v) => log.push(['setting', i, v]), event: (p, v) => log.push([str(p), v]) };
   const wasi = new Proxy({}, { get: (_, k) => (...a) => { if (k === 'proc_exit') throw new Error('界面程序中止 ' + a[0]); return 0; } });
   ({ instance: { exports: ex } } = await WebAssembly.instantiate(readFileSync(new URL('build/ui.wasm', root)), { env, wasi_snapshot_preview1: wasi }));
   ex._initialize?.();
@@ -17,7 +17,7 @@ export async function boot(seed = 7) {
 
   const ui = {
     ex, log, said: () => log.filter(l => l[0] === 'say').map(l => l[1]),
-    app: () => str(ex.ui_current()),
+    app: () => str(ex.ui_current()), texts: () => str(ex.ui_texts()),
     run(ms) { const px = []; for (let t = 0; t < ms; t += 33) px.push(ex.ui_step(33)); return px; },
     tap(x, y, ms = 60) { ex.ui_touch(x, y, 1); this.run(ms); ex.ui_touch(x, y, 0); this.run(66); },
     swipe(dx, y = 180, ms = 160) { const n = Math.ceil(ms / 33), x0 = 180 - dx / 2; for (let i = 0; i <= n; i++) { ex.ui_touch(Math.round(x0 + dx * i / n), y, 1); this.run(33); } ex.ui_touch(x0 + dx, y, 0); this.run(500); },

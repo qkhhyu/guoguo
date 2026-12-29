@@ -13,20 +13,37 @@ typedef enum { KIDS_STORY, KIDS_PHOTO, KIDS_SHOW } kids_media_t;
 typedef enum { KIDS_PLAY, KIDS_PAUSE, KIDS_STOP } kids_cmd_t;
 typedef enum { KIDS_SFX_TAP, KIDS_SFX_SWIPE, KIDS_SFX_POP, KIDS_SFX_STAR, KIDS_SFX_WIN, KIDS_SFX_CURTAIN, KIDS_SFX_SHUTTER } kids_sfx_t;
 typedef enum { KIDS_VOICE_IDLE, KIDS_VOICE_LISTENING, KIDS_VOICE_THINKING, KIDS_VOICE_SPEAKING, KIDS_VOICE_HAPPY } kids_voice_t;
-typedef enum { KIDS_SET_VOLUME, KIDS_SET_MINUTES, KIDS_SET_BEDTIME, KIDS_SET_THEME, KIDS_SET_COUNT } kids_setting_t;
+typedef enum { KIDS_SET_VOLUME, KIDS_SET_MINUTES, KIDS_SET_BEDTIME, KIDS_SET_THEME, KIDS_SET_BRIGHT, KIDS_SET_COUNT } kids_setting_t;
 
 /* 宿主（固件或预览程序）要提供的能力 */
 typedef struct {
     void (*say)(const char *text);                                   /* 念一句话：孩子不识字，每一页都靠它说明 */
     void (*sfx)(kids_sfx_t id);
     void (*talk)(void);                                              /* 孩子点了小伙伴，请开始听 */
+    void (*read)(const char *tale, kids_cmd_t cmd);                  /* 讲自带的故事。进度和讲完了用下面的函数告诉界面 */
+
+    /* 家长自己放的内容，没有就返回 0 个。自带的不用管，界面会接在后面 */
     int (*count)(kids_media_t kind);
-    const char *(*title)(kids_media_t kind, int index);              /* 只用来念，不显示 */
+    void (*announce)(kids_media_t kind, int index);                  /* 念出它的名字。故事没有录音时，放一小段开头代替 */
     const lv_image_dsc_t *(*cover)(kids_media_t kind, int index);    /* 360×360 */
     void (*media)(kids_media_t kind, int index, kids_cmd_t cmd);
     void (*show_view)(lv_obj_t *stage, int index);                   /* 把动画画面放进舞台 */
+
     void (*setting)(kids_setting_t id, int value);
+    void (*wifi_setup)(bool on);                                     /* true：打开玩具的热点来换 Wi-Fi，开好了调用 kids_ui_hotspot；false：不换了 */
+    void (*transfer)(bool on);                                       /* 打开或关掉传内容的网页，开好了调用 kids_ui_transfer */
+    const lv_font_t *text_font;                                      /* 字多的字体，用来显示 Wi-Fi 名字，可为空 */
+    void *(*alloc_big)(size_t bytes);                                /* 放图片用的大块内存，板子上是外部内存。至少按 16 字节对齐 */
+    void (*free_big)(void *);
 } kids_host_t;
+
+typedef struct {
+    int battery;                    /* 0~100，读不到就是 -1 */
+    bool charging;
+    int minute;                     /* 今天的第几分钟，还不知道时间就是 -1 */
+    int signal;                     /* Wi-Fi 信号：0 没连上，1 弱，2 一般，3 好 */
+    char ssid[33];
+} kids_status_t;
 
 /* 图包和程序对不上时返回 false，不会崩溃 */
 bool kids_ui_init(const kids_host_t *host, const void *art_bin);
@@ -46,6 +63,10 @@ void kids_ui_set(kids_setting_t id, int value);
  * 孩子正在玩时先等着，回到桌面才显示；点提示下面的小伙伴可以收起来。 */
 void kids_ui_notice(const char *text, const lv_font_t *font);
 void kids_ui_activation(const char *code);      /* 第一次联网要输入的 6 位数字。用 kids_ui_notice(NULL, NULL) 关闭 */
+void kids_ui_hotspot(const char *ssid);         /* 玩具的热点开好了，请大人扫码连上来选 Wi-Fi。关闭方法同上 */
+void kids_ui_transfer(const char *address, const char *code);   /* 传内容的网页开好了：地址和 4 位口令。没插存储卡就两个都传 NULL；打不开就只有 address 是 NULL */
+void kids_ui_received(int files, int permille);                 /* 收到了几个；正在收的那个到哪了 0~1000，没在收就是 -1 */
+void kids_ui_status(const kids_status_t *st);                   /* 电量、时间、Wi-Fi。每秒告诉界面一次，没变化不会重画 */
 bool kids_ui_theme(const char *id);           /* "strawberry" "persimmon" "bunny"。会通过 setting 回调请宿主保存 */
 const char *kids_ui_theme_name(void);         /* 小伙伴的中文名，如"小草莓" */
 void kids_ui_offline(bool on);                /* 断网：点小伙伴时改为提议离线玩法 */

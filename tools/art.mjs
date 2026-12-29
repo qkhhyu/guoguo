@@ -1,14 +1,15 @@
-// SVG -> RGB565 图包 build/art.bin，并生成编号头文件 ui/art_ids.h。
-// 图包格式电脑和板子通用：板子上可直接放进 assets 分区，用内存映射读取。
-//   "ART1" u32 数量；每张 {u16 宽, u16 高, u8 带透明, u8×3 空, u32 偏移, u32 字节数}；像素数据按 16 字节对齐
+// SVG -> RGB565 图包 build/art.bin，并生成编号头文件 ui/art_ids.h。网页预览和板子用同一个图包。
+//   "ART2" u32 数量；每张 {u16 宽, u16 高, u8 带透明, u8 压缩过, u16 空, u32 偏移, u32 字节数}；数据按 16 字节对齐
+// 大图用 LZ4 压缩，用到时由 ui/art.c 解开；小图不压缩，直接从 Flash 里画
 import { writeFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { UI_ART } from '../art/ui_art.mjs';
-import { SAMPLE_ART } from '../art/sample_art.mjs';
+import { BUILTIN_ART } from '../art/builtin.mjs';
+import { lz4 } from './lz4.mjs';
 
 const root = new URL('../', import.meta.url);
 const { Resvg } = createRequire(new URL('.deps/node/package.json', root))('@resvg/resvg-js');
-const list = [...UI_ART, ...SAMPLE_ART];
+const list = [...UI_ART, ...BUILTIN_ART], PARTITION = 2 * 1048576;
 mkdirSync(new URL('build/', root), { recursive: true });
 
 // 8×8 有序抖动：RGB565 颜色少，渐变不抖动会出现一圈圈色带
@@ -39,25 +40,19 @@ for (const [name, w, h, alpha, body] of list) {
 }
 
 const align = (n) => (n + 15) & ~15;
-function pack(file, list) {
-  let off = align(8 + list.length * 16);
-  const head = Buffer.alloc(off), parts = [head];
-  head.write('ART1', 0); head.writeUInt32LE(list.length, 4);
-  list.forEach((m, i) => {
-    const p = 8 + i * 16;
-    head.writeUInt16LE(m.w, p); head.writeUInt16LE(m.h, p + 2); head[p + 4] = m.alpha;
-    head.writeUInt32LE(off, p + 8); head.writeUInt32LE(m.out.length, p + 12);
-    const pad = align(m.out.length) - m.out.length;
-    parts.push(m.out, Buffer.alloc(pad)); off += m.out.length + pad;
-  });
-  writeFileSync(new URL(file, root), Buffer.concat(parts));
-  return off;
-}
-const off = pack('build/art.bin', images), ui = pack('build/art-ui.bin', images.slice(0, UI_ART.length));      // 后者上板，不含示例图
+let off = align(8 + images.length * 16), raw = 0;
+const head = Buffer.alloc(off), parts = [head];
+head.write('ART2', 0); head.writeUInt32LE(images.length, 4);
+images.forEach((m, i) => {
+  const p = 8 + i * 16, packed = m.out.length > 16384, data = packed ? lz4(m.out) : m.out, pad = align(data.length) - data.length;
+  head.writeUInt16LE(m.w, p); head.writeUInt16LE(m.h, p + 2); head[p + 4] = m.alpha; head[p + 5] = +packed;
+  head.writeUInt32LE(off, p + 8); head.writeUInt32LE(data.length, p + 12);
+  parts.push(data, Buffer.alloc(pad)); off += data.length + pad; raw += m.out.length;
+});
+if (off > PARTITION) throw new Error(`图包 ${(off / 1048576).toFixed(2)} MB，超过板子上 ${PARTITION / 1048576} MB 的分区，要删图，或者改 firmware/board/partitions.csv`);
+writeFileSync(new URL('build/art.bin', root), Buffer.concat(parts));
 
-if (ui > 6 * 1048576) throw new Error(`界面图包 ${(ui / 1048576).toFixed(2)} MB，超过板子上 6 MB 的分区，要先删掉或缩小一些图`);
-
-const ids = `/* 由 tools/art.mjs 生成，不要手改 */\n#pragma once\ntypedef enum {\n${images.map(m => `    ART_${m.name.toUpperCase()},`).join('\n')}\n    ART_COUNT,\n    ART_UI_COUNT = ${UI_ART.length}\n} art_id_t;\n`;
+const ids = `/* 由 tools/art.mjs 生成，不要手改 */\n#pragma once\ntypedef enum {\n${images.map(m => `    ART_${m.name.toUpperCase()},`).join('\n')}\n    ART_COUNT\n} art_id_t;\n`;
 const idFile = new URL('ui/art_ids.h', root);
 if (!existsSync(idFile) || readFileSync(idFile, 'utf8') !== ids) writeFileSync(idFile, ids);
 
@@ -65,4 +60,4 @@ if (process.argv.includes('--png')) {
   mkdirSync(new URL('build/art/', root), { recursive: true });
   for (const [n, png] of sheet) writeFileSync(new URL(`build/art/${n}.png`, root), png);
 }
-console.log(`图包 ${images.length} 张，共 ${(off / 1048576).toFixed(2)} MB（其中界面美术 ${(ui / 1048576).toFixed(2)} MB，其余是示例内容）`);
+console.log(`图包 ${images.length} 张，${(raw / 1048576).toFixed(2)} MB 压成 ${(off / 1048576).toFixed(2)} MB，占分区 ${(off / PARTITION * 100).toFixed(0)}%`);

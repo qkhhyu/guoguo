@@ -1,14 +1,16 @@
 // 自动检查：node tools/check.mjs
 // 像孩子一样操作整套界面，截图存到 build/shots/，并检查跳转、内存和重绘量。
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { boot, sheet } from '../sim/runtime.mjs';
+import { createRequire } from 'node:module';
+import { boot as start, sheet } from '../sim/runtime.mjs';
 
-const dir = fileURLToPath(new URL('../build/shots/', import.meta.url));
+const dir = fileURLToPath(new URL('../build/shots/', import.meta.url)), jsQR = createRequire(new URL('../.deps/node/package.json', import.meta.url))('jsqr');
 mkdirSync(dir, { recursive: true });
 let bad = 0;
 const ok = (name, pass, info = '') => { if (!pass) bad++; console.log(`${pass ? '通过' : '失败'}  ${name}${info ? '  ' + info : ''}`); };
 const kb = (n) => (n / 1024).toFixed(1) + ' KB';
+const all = [], boot = async (seed) => { const ui = await start(seed); all.push(ui); return ui; };
 const HOME = [180, 336];
 
 // ---------- 1. 桌面和小伙伴 ----------
@@ -114,33 +116,99 @@ const HOME = [180, 336];
   sheet(dir + '3-media-voice.png', shots);
 }
 
-// ---------- 4. 家长设置、晚安、时间到 ----------
+// ---------- 4. 家长设置 ----------
+// 圆圈上的按钮：角度从右边起顺时针
+const around = (ui, r, deg) => { const a = deg * Math.PI / 180; ui.tap(Math.round(180 + r * Math.cos(a)), Math.round(180 + r * Math.sin(a))); ui.run(100); };
+const digit = (ui, d) => around(ui, 143, 135 + (d + 9) % 10 * 30);
+const door = (ui) => { ui.tap(180, 60, 1700); ui.run(900); };
+const enter = (ui) => { door(ui); const [, a, b] = ui.texts().match(/(\d)×(\d)/), n = a * b; digit(ui, n / 10 | 0); digit(ui, n % 10); ui.run(900); };
+const RING = { 声音: 150, 亮度: 198, 时间: 246, 伙伴: 294, 网络: 342, 内容: 30 }, open = (ui, name) => { around(ui, 127, RING[name]); ui.run(100); };
+const qr = (ui) => { const f = ui.rgb(), px = new Uint8ClampedArray(360 * 360 * 4); for (let i = 0; i < 129600; i++) { px.set(f.subarray(i * 3, i * 3 + 3), i * 4); px[i * 4 + 3] = 255; } return jsQR(px, 360, 360)?.data; };
 {
   const ui = await boot(), shots = [], snap = () => shots.push(ui.rgb());
-  ui.run(100); ui.tap(180, 60, 1700); ui.run(900); snap();
-  ok('按住头顶进入家长设置', ui.app() === 'parent');
-  let inside = false;
-  for (const x of [92, 180, 268]) {
-    ui.tap(x, 236); ui.run(900);
-    if (ui.app() === 'parent') { inside = true; break; }
-    ui.tap(180, 60, 1700); ui.run(900);
-  }
-  ok('算对了才能进', inside); snap();
-  const n = ui.log.length;
-  ui.ex.ui_touch(180, 18, 1); ui.run(66); ui.ex.ui_touch(300, 78, 1); ui.run(100); ui.ex.ui_touch(300, 78, 0); ui.run(100); snap();
-  ok('转动旋钮会通知固件', ui.log.slice(n).some(l => l[0] === 'setting'), JSON.stringify(ui.log.slice(n).filter(l => l[0] === 'setting').at(-1)));
-  ui.tap(232, 262); ui.run(100); snap(); ui.tap(232, 262); ui.run(100); snap();
-  ui.tap(232, 262); ui.run(100); snap(); ui.tap(180, 166); ui.run(900); snap();
-  ok('家长可以换小伙伴，并通知固件保存', ui.log.at(-1).join() === 'setting,3,1' || ui.log.some(l => l.join() === 'setting,3,1'));
+  const did = (name) => ui.log.filter(l => l[0] === name).map(l => l.slice(1).join()).join('|');
+  ui.run(100); door(ui); snap();
+  ok('按住头顶进入家长设置，先要答题', ui.app() === 'parent' && ui.texts().includes('请大人来回答'));
+  for (const d of [1, 2, 3, 4, 5, 6]) digit(ui, d);
+  ui.run(900);
+  ok('孩子挨个乱按进不去，会被哄回桌面', ui.app() === 'home' && ui.said().at(-1) === '这里是大人用的，我们去玩吧');
+  let passed = 0;
+  for (let seed = 1; seed <= 12; seed++) { const u = await boot(seed); u.run(100); door(u); for (const d of [1, 2, 3, 4, 5, 6, 7, 8, 9, 0]) if (u.app() === 'parent') digit(u, d); u.run(900); passed += u.app() === 'parent'; }
+  ok('换 12 道题，挨个乱按都进不去', passed === 0);
+  enter(ui); ui.run(1000); snap();
+  ok('答对了看到全部设置，中间是电量和时间', Object.keys(RING).every(n => ui.texts().includes(n)) && ui.texts().includes('82') && ui.texts().includes('9:41'), ui.texts().replace(/\n/g, ' '));
+
+  open(ui, '声音'); snap();
+  const turn = () => { ui.ex.ui_touch(180, 18, 1); ui.run(66); ui.ex.ui_touch(300, 78, 1); ui.run(100); ui.ex.ui_touch(300, 78, 0); ui.run(100); }, saved = () => did('setting').split('|').at(-1).split(',')[0];
+  const names = ['最大音量', '屏幕亮度', '每天玩多久', '晚安时间'], ids = [];
+  let titles = true;
+  for (const n of names) { titles &&= ui.texts().includes(n); turn(); ids.push(saved()); if (n !== names[0]) snap(); ui.tap(254, 262); ui.run(100); }
+  ok('四个转盘能转、能保存，箭头挨个翻', titles && ids.join() === '0,4,1,2' && ui.texts().includes(names[0]), ids.join());
+  ui.tap(106, 262); ui.run(100);
+  ok('左箭头往回翻', ui.texts().includes(names[3]));
+  ui.tap(...HOME); ui.run(200);
+  ok('在小页里点小伙伴，回到那一圈', ui.app() === 'parent' && ui.texts().includes('网络'));
+
+  open(ui, '伙伴'); snap(); ui.tap(180, 172); ui.run(900); snap();
+  ok('家长可以换小伙伴，并通知固件保存', did('setting').split('|').includes('3,1'));
+  ui.tap(...HOME); ui.run(200);
+
+  open(ui, '网络'); snap();
+  ok('看得到连着哪个 Wi-Fi', ui.texts().includes('Home-5G') && ui.texts().includes('已连上 信号好'));
+  ui.ex.ui_offline(1); ui.run(100);
+  ok('连上了 Wi-Fi 却上不了网，也看得出来', ui.texts().includes('已连上 正在等网络回应'));
+  ui.ex.ui_offline(0); ui.run(100);
+  ui.tap(180, 216); ui.run(300); snap(); ui.run(1500); snap();
+  ok('换 Wi-Fi：二维码扫得出来，是玩具的热点', did('wifi_setup') === '1' && qr(ui) === 'WIFI:T:nopass;S:Xiaozhi-1234;;', qr(ui));
+  ui.tap(...HOME); ui.run(1300); snap();
+  ok('不换了就连回原来的', did('wifi_setup') === '1|0' && ui.app() === 'parent' && ui.texts().includes('Home-5G'));
+  ui.tap(...HOME); ui.run(200);
+
+  open(ui, '内容'); snap(); ui.run(1500); snap();
+  ok('传内容：二维码扫得出来，带着口令', did('transfer') === '1' && qr(ui) === 'http://192.168.1.23/?k=4071' && ui.texts().includes('4071'), qr(ui));
+  ui.run(10000); snap();
+  ok('手机传了几个，屏幕上看得到', ui.texts().split('\n').includes('3'));
+  ui.tap(...HOME); ui.run(200);
+  ok('离开就关掉传内容的网页', did('transfer') === '1|0');
+  open(ui, '声音'); ui.tap(...HOME); ui.run(200); open(ui, '内容'); ui.run(700);
+  ok('第二次打开也正常，个数从头数', did('transfer') === '1|0|1' && ui.texts().split('\n').includes('0') && !!qr(ui));
+  ui.ex.ui_no_card(); ui.run(100); snap();
+  ok('没插存储卡时说清楚', ui.texts().includes('没有存储卡'));
+  ui.tap(...HOME); ui.run(200);
+  ui.ex.ui_status(-1, 0, -1, 0); ui.run(1100); snap();
+  ok('读不到电量和时间也不乱显示', !/\d/.test(ui.texts()), ui.texts().replace(/\n/g, ' '));
+  open(ui, '内容'); snap();
+  ok('没连上网时，先请大人去连网', ui.texts().includes('还没连上网') && did('transfer') === '1|0|1|0');
+  ui.tap(...HOME); ui.run(200); ui.ex.ui_bedtime(1); ui.run(900);
+  ok('大人正在设置时，到了晚安时间也不赶他走', ui.app() === 'parent');
   ui.tap(...HOME); ui.run(900);
+  for (const theme of [0, 2]) {
+    const u = await boot(); u.run(100); u.ex.ui_theme(theme); u.run(900); enter(u); u.run(200);
+    open(u, '网络'); u.tap(180, 216); u.run(1800); shots.push(u.rgb()); u.tap(...HOME); u.run(1300); u.tap(...HOME); u.run(200);
+    open(u, '内容'); u.run(3200); shots.push(u.rgb());
+  }
+  sheet(dir + '4-parent.png', shots, 6);
+}
+
+// ---------- 4b. 晚安、时间到、快没电 ----------
+{
+  const ui = await boot(), shots = [], snap = () => shots.push(ui.rgb());
+  ui.run(100); ui.ex.ui_theme(1); ui.run(900);
   ui.ex.ui_bedtime(1); ui.run(1500); snap(); ui.swipe(-190); snap(); ui.swipe(-190); ui.run(100);
   ok('晚安时间只剩小伙伴和故事', ui.ex.ui_open(2) === 0 && ui.ex.ui_open(4) === 0 && ui.said().slice(-2).join('|') === '听故事|我是小柿子，点点我，跟我说话吧');
   ui.ex.ui_bedtime(0); ui.run(900); ui.ex.ui_time_up(1); ui.run(1500);
   ok('时间到了打不开别的应用', ui.ex.ui_open(1) === 0 && ui.app() === 'home');
-  sheet(dir + '4-parent-night.png', shots);
+  ui.ex.ui_time_up(0); ui.run(900);
+  const hungry = () => ui.said().filter(s => s.includes('肚子饿')).length;
+  ui.ex.ui_status(14, 0, 600, 3); ui.run(3000); snap(); const h1 = hungry();
+  ui.ex.ui_status(4, 0, 600, 3); ui.run(3000); const h2 = hungry();
+  ok('快没电时说一声，不反复催', h1 === 1 && h2 === 2);
+  ui.swipe(-190); snap(); ui.swipe(190);
+  ui.ex.ui_status(6, 1, 600, 3); ui.run(1100); snap();
+  sheet(dir + '4-night-battery.png', shots);
 }
 
-// ---------- 5. 换角色、断网、没有内容 ----------
+// ---------- 5. 换角色、断网、给大人看的提示 ----------
 {
   const ui = await boot(), shots = [], snap = () => shots.push(ui.rgb());
   for (const theme of [0, 1, 2]) {
@@ -155,13 +223,7 @@ const HOME = [180, 336];
   const talks = () => ui.log.filter(l => l[0] === 'talk').length, t0 = talks();
   ui.ex.ui_offline(1); ui.tap(180, 200); ui.run(300);
   ok('断网时点它，会提议离线玩法', talks() === t0 && ui.said().at(-1).includes('连不上网'));
-  ui.ex.ui_offline(0); ui.ex.ui_empty(1);
-  for (const [i, name] of [[1, '故事'], [3, '照片'], [4, '动画']]) {
-    ui.ex.ui_open(i); ui.run(1200); ui.tap(180, 150); ui.swipe(-190); ui.run(1500);
-    ok(`没有${name}时说清楚，不死机`, ui.said().some(s => s.startsWith(`还没有${name}`)));
-    ui.tap(...HOME); ui.run(900);
-  }
-  ok('没有内容也能回桌面', ui.app() === 'home');
+  ui.ex.ui_offline(0);
   ui.ex.ui_code(1); ui.run(200); snap(); ui.tap(180, 180); ui.run(300);
   ok('激活提示会挡住下面的操作', ui.app() === 'home' && ui.log.filter(l => l[0] === 'talk').length === t0);
   ui.ex.ui_code(0); ui.run(200);
@@ -180,6 +242,24 @@ const HOME = [180, 336];
   sheet(dir + '5-themes.png', shots);
 }
 
+// ---------- 5b. 内容：自带的，加上家长放的 ----------
+{
+  const ui = await boot(), shots = [], snap = () => shots.push(ui.rgb()), since = (n) => ui.said().slice(n).filter(Boolean);
+  ui.run(100);
+  const list = (app, n) => { ui.ex.ui_open(app); ui.run(1000); const k = ui.said().length - 1; for (let i = 0; i < n; i++) { snap(); ui.swipe(-190); if (app === 4) ui.run(2600); } return since(k); };
+  ok('空卡也有三个故事', list(1, 3).join('|') === '小兔子的月亮灯|小猪盖房子|小青蛙学唱歌|小兔子的月亮灯', since(0).join('、'));
+  ok('空卡也有三张照片', list(3, 3).join('|').endsWith('生日快乐|海边堆城堡|窗边的橘猫'));
+  ui.ex.ui_open(4); ui.run(2500);
+  const same = () => { const f = ui.rgb(); ui.run(500); return f.equals(ui.rgb()); };
+  ok('空卡也有动画在动', !same());
+  ui.tap(180, 150); ui.run(200);
+  ok('动画能点停，再点接着放', same() && (ui.tap(180, 150), ui.run(200), !same()));
+  ui.ex.ui_own(2);
+  ok('家长放的故事排在前面，自带的接在后面', list(1, 5).join('|') === '自己放的故事 1|自己放的故事 2|小兔子的月亮灯|小猪盖房子|小青蛙学唱歌|自己放的故事 1');
+  ok('家长放了照片，就只看自己家的', list(3, 2).join('|').endsWith('自己放的照片 2|自己放的照片 1'));
+  sheet(dir + '5-content.png', shots, 6);
+}
+
 // ---------- 6. 内存和重绘量 ----------
 {
   const ui = await boot(), QSPI = 40e6;      // 80 MHz × 4 线，理论每秒 40 MB
@@ -190,6 +270,13 @@ const HOME = [180, 336];
   for (let i = 0; i < 10; i++) lap();
   const grow = ui.ex.ui_mem_used() - m0;
   ok('来回切换 60 次应用，内存不增长', Math.abs(grow) < 1024, `变化 ${grow} 字节；当前 ${kb(ui.ex.ui_mem_used())}，峰值 ${kb(ui.ex.ui_mem_peak())}`);
+  // 图片用到才解开。换遍角色、走遍应用，总量也不能超过上限；丢掉再解开的图要和原来一样
+  const face = () => { ui.ex.ui_open(3); ui.run(1500); return ui.rgb(); }, f0 = face();
+  for (const t of [1, 2, 0, 1, 2, 0]) { ui.ex.ui_theme(t); ui.run(1000); ui.ex.ui_bedtime(1); ui.run(1000); ui.ex.ui_bedtime(0); ui.run(1000); lap(); }
+  const mb = (n) => (n / 1048576).toFixed(2) + ' MB';
+  ok('图片内存不超过 4 MB', ui.ex.ui_art_peak() <= 4 * 1048576, `当前 ${mb(ui.ex.ui_art_used())}，峰值 ${mb(ui.ex.ui_art_peak())}`);
+  ok('丢掉又重新解开的图没有变样', face().equals(f0));
+  ui.ex.ui_open(0); ui.run(1500);
   const cost = (name, setup, ms, limit, level) => {
     setup(); const px = []; for (let t = 0; t < ms; t += 99) { if (level) ui.ex.ui_level(20 + (t * 37) % 80); px.push(...ui.run(99)); } const avg = px.reduce((a, b) => a + b, 0) / px.length;
     ok(`${name}重绘量`, avg / 129600 < limit, `平均每帧 ${(avg / 1296).toFixed(0)}% 屏，光传输约 ${(avg * 2 / QSPI * 1000).toFixed(1)} 毫秒（上限 ${limit * 100}%）`);
@@ -200,6 +287,16 @@ const HOME = [180, 336];
   cost('戳泡泡', () => { ui.ex.ui_voice(0); ui.ex.ui_open(2); ui.run(1200); }, 3000, 0.8);
   cost('拔萝卜', () => { ui.ex.ui_open(5); ui.run(1800); }, 3000, 0.3);
   cost('听故事', () => { ui.ex.ui_open(1); ui.run(1200); ui.tap(180, 150); ui.run(900); }, 3000, 0.3);
+}
+
+// ---------- 7. 念出来的每句话，板子的语音包里都要有录音 ----------
+{
+  const file = new URL('../build/voice.bin', import.meta.url), own = /^自己放的|^这里会播放你放进来的/;
+  const fnv = (s) => new TextEncoder().encode(s).reduce((h, b) => Math.imul(h ^ b, 16777619) >>> 0, 2166136261), said = new Set(all.flatMap(ui => ui.said()).filter(s => s && !own.test(s)));
+  if (existsSync(file)) {
+    const pack = readFileSync(file), have = new Set(Array.from({ length: pack.readUInt32LE(4) }, (_, i) => pack.readUInt32LE(8 + i * 12))), missing = [...said].filter(s => !have.has(fnv(s)));
+    ok('念过的每句话都有录音', !missing.length, missing.join('、') || `${said.size} 句`);
+  } else console.log('跳过  没有 build/voice.bin，先运行 python tools/voice.py');
 }
 console.log(bad ? `\n${bad} 项没通过` : '\n全部通过。截图在 build/shots/，改完界面一定要打开看。');
 process.exit(bad ? 1 : 0);

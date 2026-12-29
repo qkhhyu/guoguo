@@ -15,19 +15,14 @@ static void photo_tap(int i, lv_point_t p)
         ui_anim(ui_img(album, art(ART_HEART), x, y), ui_anim_y, y, y - (int)lv_rand(90, 160), (int)lv_rand(700, 1100), k * 70, NULL, heart_done);
     }
 }
-static void photo_build(lv_obj_t *page, int i) { ui_img(page, H->cover(KIDS_PHOTO, i), 0, 0); }
-static void photo_settle(int i) { H->say(H->title(KIDS_PHOTO, i)); }
+static void photo_build(lv_obj_t *page, int i) { ui_img(page, media_cover(KIDS_PHOTO, i), 0, 0); }
+static void photo_settle(int i) { media_announce(KIDS_PHOTO, i); }
 
 static void album_open(lv_obj_t *root)
 {
     album = root;
     H->sfx(KIDS_SFX_SHUTTER);
-    if (H->count(KIDS_PHOTO) == 0) {
-        ui_img(root, art(ART_BG_BEACH), 0, 0);
-        H->say("还没有照片，请爸爸妈妈放一些进来吧");
-        return;
-    }
-    const pager_def_t def = {.count = H->count(KIDS_PHOTO), .build = photo_build, .settle = photo_settle, .tap = photo_tap};
+    const pager_def_t def = {.count = media_count(KIDS_PHOTO), .build = photo_build, .settle = photo_settle, .tap = photo_tap};
     pager_create(root, &def, 0);
 }
 const app_def_t APP_ALBUM = {.name = "album", .color = 0x2B2F3A, .home_button = true, .open = album_open};
@@ -49,13 +44,13 @@ static void play(bool on)
 {
     playing = on;
     ui_show(btn, !on);
-    H->media(KIDS_SHOW, show_i, on ? KIDS_PLAY : KIDS_PAUSE);
+    media_play(KIDS_SHOW, show_i, on ? KIDS_PLAY : KIDS_PAUSE);
 }
 
 static void raise_curtain(int delay)
 {
     lv_obj_clean(stage);
-    H->show_view(stage, show_i);
+    media_view(stage, show_i);
     play(true);
     H->sfx(KIDS_SFX_CURTAIN);
     ui_anim(stage, curtain_x, 0, 186, 900, delay, lv_anim_path_ease_in_out, opened);
@@ -64,10 +59,10 @@ static void raise_curtain(int delay)
 static void dropped(lv_anim_t *a)
 {
     LV_UNUSED(a);
-    const int n = H->count(KIDS_SHOW);
-    H->media(KIDS_SHOW, show_i, KIDS_STOP);
+    const int n = media_count(KIDS_SHOW);
+    media_play(KIDS_SHOW, show_i, KIDS_STOP);
     show_i = (show_i + swipe + n) % n;
-    H->say(H->title(KIDS_SHOW, show_i));
+    media_announce(KIDS_SHOW, show_i);
     raise_curtain(500);
 }
 
@@ -102,13 +97,12 @@ static void show_open(lv_obj_t *root)
     ui_show(btn, false);
     cur_l = ui_img(root, art(ART_CURTAIN_L), -4, 0);
     cur_r = ui_img(root, art(ART_CURTAIN_R), 180, 0);
-    if (H->count(KIDS_SHOW) == 0) { H->say("还没有动画，请爸爸妈妈放一些进来吧"); return; }
-    if (show_i >= H->count(KIDS_SHOW)) show_i = 0;
+    if (show_i >= media_count(KIDS_SHOW)) show_i = 0;
     raise_curtain(450);
 }
 static void show_pause(void) { held = playing; if (playing) play(false); }
 static void show_resume(void) { if (held) play(true); held = false; }
-static void show_close(void) { H->media(KIDS_SHOW, show_i, KIDS_STOP); playing = held = false; }
+static void show_close(void) { media_play(KIDS_SHOW, show_i, KIDS_STOP); playing = held = false; }
 
 void show_ended(void) { if (open_) drop_curtain(1); }
 

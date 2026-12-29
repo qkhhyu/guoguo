@@ -5,7 +5,7 @@ enum { P_FRIEND, P_STORY, P_GARDEN, P_GAME, P_ALBUM, P_SHOW, P_COUNT };      /* 
 static const char *const SAY[P_COUNT] = {NULL, "听故事", "拔萝卜", "玩游戏", "看照片", "看动画"};
 static const app_def_t *const APP[P_COUNT] = {NULL, &APP_STORY, &APP_GARDEN, &APP_GAME, &APP_ALBUM, &APP_SHOW};
 
-static lv_obj_t *pager, *dots[P_COUNT];
+static lv_obj_t *pager, *dots[P_COUNT], *low;
 static int last;      /* 从应用回来时停在原来那一页 */
 
 static int page_count(void) { return S.time_up ? 1 : S.bedtime ? 2 : P_COUNT; }
@@ -49,7 +49,7 @@ static void build(lv_obj_t *page, int i)
         break;
     }
     case P_ALBUM:
-        if (H->count(KIDS_PHOTO)) ui_img(page, H->cover(KIDS_PHOTO, 0), 0, 0);   /* 镜头里就是自己家的照片 */
+        ui_img(page, media_cover(KIDS_PHOTO, 0), 0, 0);      /* 镜头里就是自己家的照片 */
         ui_img(page, art(ART_LENS_RING), 0, 0);
         break;
     case P_SHOW: {
@@ -90,7 +90,7 @@ static void tap(int i, lv_point_t p)
     else H->talk();
 }
 
-/* 家长入口：按住小伙伴的头顶 1.5 秒。孩子误触后还有一道算术题。 */
+/* 家长入口：按住小伙伴的头顶 1.5 秒。孩子误触后还有一道乘法题。 */
 static void hold(int i, lv_point_t p)
 {
     if (i == P_FRIEND && p.y < 100) ui_go(&APP_PARENT);
@@ -103,7 +103,11 @@ static void home_open(lv_obj_t *root)
     pager = pager_create(root, &def, last);
     for (int i = 0; i < P_COUNT; i++) dots[i] = ui_dot(root, 0, 0, 9, 9, 0xFFFFFF);
     mark(last);
+    low = ui_img(root, art(ART_LOW_BATTERY), MID - 32, 12);
+    home_status();
 }
+
+void home_status(void) { ui_show(low, S.st.battery >= 0 && S.st.battery <= LOW_BATTERY && !S.st.charging); }
 
 void home_show_friend(void)
 {

@@ -1,4 +1,5 @@
-/* 电脑预览程序：把界面接到浏览器（或自动截图脚本），并用假的播放器代替 SD 卡和小智。 */
+/* 电脑预览程序：把界面接到浏览器（或自动截图脚本），并用假的播放器代替存储卡和小智。 */
+#include <stdlib.h>
 #include <string.h>
 #include "../ui/ui_internal.h"
 
@@ -9,53 +10,97 @@ IMPORT(sfx) void js_sfx(int id);
 IMPORT(talk) void js_talk(void);
 IMPORT(log) void js_log(const char *s);
 IMPORT(setting) void js_setting(int id, int value);
+IMPORT(event) void js_event(const char *name, int on);
 
 static uint16_t fb[SCR * SCR];
-static uint32_t now, dirty_px;
+static uint32_t now, dirty_px, art_bytes, art_peak;
 static lv_point_t touch;
-static bool down, playing, empty;
-static int story_ms;
+static bool down, playing;
+static int own, story_ms, status_ms;
+static kids_status_t status = {.battery = 82, .minute = 9 * 60 + 41, .signal = 3, .ssid = "Home-5G"};
 
-/* ---------- 示例内容 ---------- */
-static const char *const TITLES[3][3] = {
-    {"小兔子的月亮灯", "小猪盖房子", "小青蛙学唱歌"},
-    {"窗边的橘猫", "生日快乐", "海边堆城堡"},
-    {"小鱼游啊游", "小火车出发啦"},
-};
-static const char *const TALES[] = {
-    "从前，有一只小兔子，它怕黑，就提着灯笼去找月亮。月亮说，别怕，我陪你一起走。",
-    "小猪想盖一座房子。它搬来一块砖，又搬来一块砖。风来啦，呼，房子一动也不动。",
-    "小青蛙想学唱歌。它对着星星唱，呱。星星眨眨眼睛说，真好听，再唱一首吧。",
-};
-static int count(kids_media_t k) { return empty ? 0 : k == KIDS_SHOW ? 2 : 3; }
-static const char *title(kids_media_t k, int i) { return TITLES[k][i]; }
-static const lv_image_dsc_t *cover(kids_media_t k, int i) { return art((k == KIDS_STORY ? ART_STORY_0 : ART_PHOTO_0) + i); }
-
-static void media(kids_media_t k, int i, kids_cmd_t cmd)
+/* ---------- 家长自己放的内容。默认一个也没有，和刚插上空卡的板子一样；ui_own 可以假装放了几个 ---------- */
+static int count(kids_media_t k) { return k == KIDS_SHOW ? 0 : own; }
+static void announce(kids_media_t k, int i)
 {
-    if (k != KIDS_STORY) return;
-    js_say(cmd == KIDS_PLAY ? TALES[i] : "");
+    char s[40];
+    lv_snprintf(s, sizeof(s), "自己放的%s %d", k == KIDS_STORY ? "故事" : "照片", i + 1);
+    js_say(s);
+}
+static const lv_image_dsc_t *cover(kids_media_t k, int i) { LV_UNUSED(k); LV_UNUSED(i); return kids_ui_blank_cover(); }
+static void read_tale(const char *tale, kids_cmd_t cmd)
+{
+    js_say(cmd == KIDS_PLAY ? tale : "");
     playing = cmd == KIDS_PLAY;
     if (cmd == KIDS_STOP) story_ms = 0;
 }
+static void media(kids_media_t k, int i, kids_cmd_t cmd) { LV_UNUSED(k); LV_UNUSED(i); read_tale("这里会播放你放进来的故事", cmd); }
+static void show_view(lv_obj_t *stage, int i) { LV_UNUSED(stage); LV_UNUSED(i); }
 
-static void swim(void *o, int32_t v) { lv_obj_set_pos(o, 380 - v, 150 + 34 * lv_trigo_sin((int16_t)(v % 360)) / 32768); }
-static void ride(void *o, int32_t v) { lv_obj_set_pos(o, v - 240, 190 + (v / 6) % 2); }
-static void show_view(lv_obj_t *stage, int i)
+/* ---------- 换 Wi-Fi、传内容：假装过一会儿就准备好了 ---------- */
+static lv_timer_t *later;
+static int files, permille;
+static void soon(lv_timer_cb_t cb, int ms, int times)
 {
-    ui_img(stage, art(ART_SHOW_0 + i), 0, 0);
-    lv_obj_t *o = ui_img(stage, art(ART_SHOW_FISH + i), 0, 0);
-    lv_anim_t a;
-    lv_anim_init(&a);
-    lv_anim_set_var(&a, o);
-    lv_anim_set_exec_cb(&a, i ? ride : swim);
-    lv_anim_set_values(&a, i ? 90 : 60, i ? 620 : 540);
-    lv_anim_set_duration(&a, 6000);
-    lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
-    lv_anim_start(&a);
+    if (later) lv_timer_delete(later);
+    later = cb ? lv_timer_create(cb, (uint32_t)ms, NULL) : NULL;
+    if (later) lv_timer_set_repeat_count(later, times);
 }
+static void hotspot_ready(lv_timer_t *t) { LV_UNUSED(t); later = NULL; kids_ui_hotspot("Xiaozhi-1234"); }
+static void wifi_setup(bool on)
+{
+    js_event("wifi_setup", on);
+    status.signal = on ? 0 : 3;
+    soon(on ? hotspot_ready : NULL, 1200, 1);
+}
+static void receiving(lv_timer_t *t)
+{
+    LV_UNUSED(t);
+    permille += 40;
+    if (permille > 1000) { permille = 0; files++; }
+    kids_ui_received(files, files < 3 ? permille : -1);
+    if (files == 3) soon(NULL, 0, 0);
+}
+static void transfer_ready(lv_timer_t *t)
+{
+    LV_UNUSED(t);
+    later = NULL;
+    kids_ui_transfer("192.168.1.23", "4071");
+    soon(receiving, 100, -1);
+}
+static void transfer_starting(lv_timer_t *t)      /* 和板子一样：收到的个数先清零，地址随后才到 */
+{
+    LV_UNUSED(t);
+    later = NULL;
+    kids_ui_received(0, -1);
+    soon(transfer_ready, 500, 1);
+}
+static void transfer(bool on)
+{
+    js_event("transfer", on);
+    files = permille = 0;
+    soon(on ? transfer_starting : NULL, 100, 1);
+}
+
 static void sfx(kids_sfx_t id) { js_sfx((int)id); }
 static void setting(kids_setting_t id, int v) { js_setting((int)id, v); }
+
+/* 大块内存：记下用了多少，好知道板子上够不够 */
+static void *alloc_big(size_t bytes)
+{
+    size_t *p = aligned_alloc(16, (bytes + 31) & ~(size_t)15);
+    if (!p) return NULL;
+    p[0] = bytes;
+    art_bytes += (uint32_t)bytes;
+    art_peak = LV_MAX(art_peak, art_bytes);
+    return p + 16 / sizeof(*p);
+}
+static void free_big(void *p)
+{
+    size_t *q = (size_t *)p - 16 / sizeof(size_t);
+    art_bytes -= (uint32_t)q[0];
+    free(q);
+}
 
 /* ---------- LVGL 接口 ---------- */
 static uint32_t tick(void) { return now; }
@@ -77,7 +122,9 @@ static void read_touch(lv_indev_t *i, lv_indev_data_t *d)
 EXPORT(ui_alloc) void *ui_alloc(int n) { return aligned_alloc(16, (size_t)(n + 15) & ~15u); }
 EXPORT(ui_boot) void ui_boot(const void *art_bin, uint32_t seed)
 {
-    static const kids_host_t host = {js_say, sfx, js_talk, count, title, cover, media, show_view, setting};
+    static const kids_host_t host = {.say = js_say, .sfx = sfx, .talk = js_talk, .read = read_tale, .count = count, .announce = announce, .cover = cover,
+                                     .media = media, .show_view = show_view, .setting = setting, .wifi_setup = wifi_setup, .transfer = transfer,
+                                     .alloc_big = alloc_big, .free_big = free_big};
     lv_init();
     lv_tick_set_cb(tick);
     lv_log_register_print_cb(on_log);
@@ -100,6 +147,7 @@ EXPORT(ui_step) uint32_t ui_step(int ms)      /* 前进 ms 毫秒，返回这段
         kids_ui_story_progress(story_ms / 24);      /* 预览里 24 秒讲完 */
         if (story_ms > 24000) { playing = false; story_ms = 0; kids_ui_media_ended(); }
     }
+    if ((status_ms += ms) >= 1000) { status_ms = 0; kids_ui_status(&status); }
     lv_timer_handler();
     return dirty_px;
 }
@@ -115,10 +163,36 @@ EXPORT(ui_voice) void ui_voice(int s) { kids_ui_voice((kids_voice_t)s); }
 EXPORT(ui_level) void ui_level(int v) { kids_ui_voice_level(v); }
 EXPORT(ui_theme) void ui_theme(int i) { kids_ui_theme(THEMES[i].id); }
 EXPORT(ui_code) void ui_code(int on) { if (on) kids_ui_activation("580316"); else kids_ui_notice(NULL, NULL); }
-EXPORT(ui_empty) void ui_empty(int on) { empty = on; }      /* 模拟没插 SD 卡 */
+EXPORT(ui_hotspot) void ui_hotspot(int on) { if (on) kids_ui_hotspot("Xiaozhi-1234"); else kids_ui_notice(NULL, NULL); }
+EXPORT(ui_own) void ui_own(int n) { own = n; }      /* 假装家长放了 n 个故事和 n 张照片 */
+EXPORT(ui_no_card) void ui_no_card(void) { soon(NULL, 0, 0); kids_ui_transfer(NULL, NULL); }
+EXPORT(ui_status) void ui_status(int battery, int charging, int minute, int signal)
+{
+    status.battery = battery;
+    status.charging = charging;
+    status.minute = minute;
+    status.signal = signal;
+}
+EXPORT(ui_art_used) uint32_t ui_art_used(void) { return art_bytes; }
+EXPORT(ui_art_peak) uint32_t ui_art_peak(void) { return art_peak; }
 EXPORT(ui_offline) void ui_offline(int on) { kids_ui_offline(on); }
 EXPORT(ui_bedtime) void ui_bedtime(int on) { kids_ui_bedtime(on); }
 EXPORT(ui_time_up) void ui_time_up(int on) { kids_ui_time_up(on); }
+/* 屏幕上现在有哪些文字，给自动检查用 */
+static char seen[2000];
+static lv_obj_tree_walk_res_t gather(lv_obj_t *o, void *unused)
+{
+    LV_UNUSED(unused);
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return LV_OBJ_TREE_WALK_SKIP_CHILDREN;
+    if (lv_obj_check_type(o, &lv_label_class) && strlen(seen) + strlen(lv_label_get_text(o)) + 2 < sizeof(seen)) strcat(strcat(seen, lv_label_get_text(o)), "\n");
+    return LV_OBJ_TREE_WALK_NEXT;
+}
+EXPORT(ui_texts) const char *ui_texts(void)
+{
+    seen[0] = 0;
+    lv_obj_tree_walk(NULL, gather, NULL);
+    return seen;
+}
 EXPORT(ui_mem_used) uint32_t ui_mem_used(void)
 {
     lv_mem_monitor_t m;

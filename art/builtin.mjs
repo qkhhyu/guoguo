@@ -1,4 +1,4 @@
-// 示例内容：只给电脑预览用。真机上换成 SD 卡里的故事封面、家庭照片和动画。
+// 自带的内容：故事封面、照片和动画。没插存储卡也有得玩。标题和故事文字在 ui/builtin.c。
 import { C, lin, rad, star, cloud, calyx, face } from './palette.mjs';
 import { bunny } from './bunny.mjs';
 
@@ -72,7 +72,7 @@ const train = `<rect x="6" y="54" width="82" height="50" rx="8" fill="${C.yellow
   <rect x="104" y="28" width="50" height="76" rx="7" fill="${C.red}"/><rect x="98" y="20" width="62" height="12" rx="6" fill="${C.redDark}"/><rect x="113" y="42" width="32" height="26" rx="4" fill="#CDEBF5"/><rect x="150" y="56" width="66" height="48" rx="14" fill="${C.red}"/><rect x="184" y="24" width="18" height="36" rx="4" fill="#444B58"/><rect x="178" y="18" width="30" height="11" rx="5" fill="#2B2F3A"/><circle cx="212" cy="78" r="9" fill="#FFE79A"/>
   <g fill="#2B2F3A"><circle cx="28" cy="108" r="13"/><circle cx="66" cy="108" r="13"/><circle cx="124" cy="106" r="16"/><circle cx="162" cy="109" r="12"/><circle cx="194" cy="109" r="12"/></g><g fill="#C7CDD8"><circle cx="28" cy="108" r="5"/><circle cx="66" cy="108" r="5"/><circle cx="124" cy="106" r="6"/><circle cx="162" cy="109" r="4.5"/><circle cx="194" cy="109" r="4.5"/></g>`;
 
-export const SAMPLE_ART = [
+export const BUILTIN_ART = [
   ['story_0', 360, 360, 0, rabbit], ['story_1', 360, 360, 0, pig], ['story_2', 360, 360, 0, frog],
   ['photo_0', 360, 360, 0, cat], ['photo_1', 360, 360, 0, cake], ['photo_2', 360, 360, 0, sandcastle],
   ['show_0', 360, 360, 0, sea], ['show_1', 360, 360, 0, hills],
