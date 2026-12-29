@@ -163,6 +163,7 @@ void GuoguoDisplay::SetupUI() {
         return;
     }
     for (int i = 0; i < KIDS_SET_COUNT; i++) kids_ui_set(static_cast<kids_setting_t>(i), settings_[i]);
+    second_at_ = lv_tick_get();
     lv_timer_create([](lv_timer_t*) { self->Tick(); }, kTickMs, nullptr);
     ready_ = true;
     ESP_LOGI(TAG, "UI ready. Internal RAM free %u KB (lowest %u KB), PSRAM free %u KB",
@@ -220,17 +221,20 @@ void GuoguoDisplay::Tick() {
         notice_shown_ = false;
         kids_ui_notice(nullptr, nullptr);
     }
+    ticks_++;
     if (app.IsVoiceDetected()) voice_ticks_++;
-    if (++ticks_ % (1000 / kTickMs) == 0) EverySecond();
+    if (lv_tick_elaps(second_at_) >= 1000) {      // 按时钟算，不数次数：画面忙的时候两次间隔会超过 50 毫秒
+        second_at_ += 1000;
+        EverySecond();
+    }
 }
 
 void GuoguoDisplay::EverySecond() {
     const bool listening = Application::GetInstance().GetDeviceState() == kDeviceStateListening;
-    if (codec_->input_enabled() && (listening || ticks_ % (10000 / kTickMs) == 0)) {
+    if (++seconds_ % 10 == 0 || listening) {
         const int mic = codec_->TakeMicPeak(), ref = codec_->TakeRefPeak();
-        ESP_LOGI(TAG, "%s: mic peak %d, speaker loopback peak %d, human voice %d%%", listening ? "Listening" : "Waiting", mic, ref,
-                 voice_ticks_ * kTickMs / (listening ? 10 : 100));
-        voice_ticks_ = 0;
+        if (codec_->input_enabled()) ESP_LOGI(TAG, "%s: mic peak %d, speaker loopback peak %d, human voice %d%%", listening ? "Listening" : "Waiting", mic, ref, voice_ticks_ * 100 / ticks_);
+        ticks_ = voice_ticks_ = 0;
     }
     kids_ui_offline(!WifiManager::GetInstance().IsConnected());
 
