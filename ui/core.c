@@ -3,11 +3,11 @@
 #include "ui_internal.h"
 
 const kids_host_t *H;
-ui_state_t S = {.set = {60, 40, 20 * 60 + 30, 0, 75}, .st = {.battery = -1, .minute = -1}};
+ui_state_t S = {.set = {60, 40, 20 * 60 + 30, 0, 75, 1}, .st = {.battery = -1, .minute = -1}};
 
 static const app_def_t *const APPS[] = {&APP_HOME, &APP_STORY, &APP_GARDEN, &APP_GAME, &APP_ALBUM, &APP_SHOW, &APP_PARENT};
 static const app_def_t *cur, *next;
-static lv_obj_t *root, *iris, *peek, *notice;
+static lv_obj_t *root, *iris, *visit, *buddy, *notice;      /* visit：被喊来的小伙伴；buddy：点了回桌面的那个 */
 static void (*iris_mid)(void);
 
 /* ---------- 小工具 ---------- */
@@ -104,9 +104,11 @@ static void iris_open_done(lv_anim_t *a)
     iris = NULL;
     if (next) { const app_def_t *n = next; next = NULL; ui_go(n); }   /* 转场中又收到了新的打开请求 */
 }
+static void visit_place(void);
 static void iris_closed(lv_anim_t *a)
 {
     iris_mid();
+    if (visit) visit_place();      /* 换画面时正好有人喊它：新画面也要先停下来 */
     ui_anim(a->var, iris_width, 186, 0, 260, 60, lv_anim_path_ease_in, iris_open_done);
 }
 
@@ -123,8 +125,24 @@ void ui_iris(uint32_t color, void (*mid)(void))
 
 bool ui_busy(void) { return iris != NULL; }
 
-/* ---------- 应用切换 ---------- */
-static const app_def_t *target;
+/* ---------- 屏幕下面的小伙伴 ---------- */
+#define STAY 4000       /* 画面要铺满时，它待多久才躲起来 */
+static const app_def_t *target;      /* 正要换过去的应用 */
+static lv_timer_t *hiding;
+static int buddy_y;
+
+lv_obj_t *ui_add_friend_button(lv_obj_t *parent, lv_event_cb_t clicked)
+{
+    const lv_image_dsc_t *im = art(T->button);
+    const int h = im->header.h, top = LV_MIN(SCR + 6 - h, SCR - 80);
+    lv_obj_t *o = ui_layer(parent, MID - 80, top, 160, SCR + 20 - top);      /* 图和能点的地方装在一起，好一起躲下去 */
+    ui_img(o, im, 14, SCR + 6 - h - top);
+    lv_obj_t *b = ui_layer(o, 14, SCR - 66 - top, 132, 72);      /* 能点的只有脑袋，免得碰到耳朵就退出 */
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(b, 14);
+    lv_obj_add_event_cb(b, clicked, LV_EVENT_CLICKED, NULL);
+    return o;
+}
 
 static void home_clicked(lv_event_t *e)
 {
@@ -132,23 +150,82 @@ static void home_clicked(lv_event_t *e)
     H->sfx(KIDS_SFX_TAP);
     ui_go(&APP_HOME);
 }
+static void buddy_gone(lv_event_t *e) { if (lv_event_get_target(e) == buddy) buddy = NULL; }
 
-static void peek_remove(void)
+void ui_add_home_button(lv_obj_t *parent)
 {
-    if (peek) lv_obj_delete(peek);
-    peek = NULL;
+    buddy = ui_add_friend_button(parent, home_clicked);
+    buddy_y = LV_MIN(SCR + 6 - (int)art(T->button)->header.h, SCR - 80);
+    lv_obj_add_event_cb(buddy, buddy_gone, LV_EVENT_DELETE, NULL);
 }
 
-void ui_add_friend_button(lv_obj_t *parent, lv_event_cb_t clicked)
+static void buddy_slide(bool up)
 {
-    const lv_image_dsc_t *im = art(T->button);
-    ui_img(parent, im, MID - 66, SCR + 6 - im->header.h);
-    lv_obj_t *b = ui_layer(parent, MID - 66, SCR - 66, 132, 72);      /* 能点的只有脑袋，免得碰到耳朵就退出 */
-    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_ext_click_area(b, 14);
-    lv_obj_add_event_cb(b, clicked, LV_EVENT_CLICKED, NULL);
+    if (!buddy) return;
+    const int from = lv_obj_get_y(buddy), to = up ? buddy_y : SCR;
+    if (from != to) ui_anim(buddy, ui_anim_y, from, to, up ? 280 : 420, 0, up ? lv_anim_path_overshoot : lv_anim_path_ease_in, NULL);
 }
-void ui_add_home_button(lv_obj_t *parent) { ui_add_friend_button(parent, home_clicked); }
+static void hide(lv_timer_t *t) { LV_UNUSED(t); hiding = NULL; buddy_slide(false); }
+
+void ui_full_screen(bool on)
+{
+    if (hiding) lv_timer_delete(hiding);
+    hiding = on ? lv_timer_create(hide, STAY, NULL) : NULL;
+    if (hiding) lv_timer_set_repeat_count(hiding, 1);
+    buddy_slide(true);
+}
+
+/* ---------- 在别的应用里喊它 ---------- */
+static void visit_remove(void)
+{
+    if (visit) lv_obj_delete(visit);
+    visit = NULL;
+}
+static void visit_gone(lv_anim_t *a) { LV_UNUSED(a); visit_remove(); }
+static void visit_clicked(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    H->sfx(KIDS_SFX_TAP);
+    ui_hang_up();
+}
+
+/* 应用停下来等它聊完。这时点哪里都算“不聊了”，不会碰到下面的东西 */
+static void visit_place(void)
+{
+    if (S.voice == KIDS_VOICE_IDLE) return;
+    if (cur->pause) cur->pause();
+    if (buddy) ui_show(buddy, false);
+    lv_obj_add_flag(visit, LV_OBJ_FLAG_CLICKABLE);
+    if (iris) lv_obj_move_foreground(iris);
+}
+
+static void visit_start(void)
+{
+    if (!visit) {      /* 还在的话，是刚要走又被喊回来 */
+        visit = friend_visit(lv_layer_top());
+        lv_obj_add_event_cb(visit, visit_clicked, LV_EVENT_CLICKED, NULL);
+    }
+    visit_place();
+    ui_anim(visit, friend_sink, SCR - T->visit_y, 0, 320, 0, lv_anim_path_overshoot, NULL);
+}
+
+static void visit_end(void)
+{
+    if (buddy) ui_show(buddy, true);
+    if (cur->resume && !target) cur->resume();      /* 正要换应用，就不用接着放了 */
+    if (iris) { visit_remove(); return; }
+    lv_obj_remove_flag(visit, LV_OBJ_FLAG_CLICKABLE);
+    ui_anim(visit, friend_sink, 0, SCR - T->visit_y, 220, 0, lv_anim_path_ease_in, visit_gone);
+}
+
+void ui_hang_up(void)
+{
+    if (S.voice == KIDS_VOICE_IDLE) return;
+    H->hang_up();
+    kids_ui_voice(KIDS_VOICE_IDLE);
+}
+
+/* ---------- 应用切换 ---------- */
 void ui_not_for_kids(void)
 {
     H->say("这里是大人用的，我们去玩吧");
@@ -159,7 +236,6 @@ void ui_not_for_kids(void)
  * 孩子正在玩时不弹出来，回到桌面才显示；点下面的小伙伴就收起来。没联网也不能挡着孩子玩。 */
 typedef enum { NOTE_TEXT, NOTE_CODE, NOTE_HOTSPOT } note_kind_t;
 static char note[240];
-static const lv_font_t *note_font;
 static note_kind_t note_kind;
 static bool note_waiting;
 
@@ -191,7 +267,7 @@ static void notice_show(void)
     lv_obj_t *l = lv_label_create(notice);
     lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(l, 262);
-    lv_obj_set_style_text_font(l, note_font, 0);
+    lv_obj_set_style_text_font(l, font_all() ? font_all() : &font_cn_20, 0);
     lv_obj_set_style_text_color(l, lv_color_hex(0x3A1D10), 0);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_line_space(l, 6, 0);
@@ -199,11 +275,10 @@ static void notice_show(void)
     lv_obj_align(l, LV_ALIGN_CENTER, 0, -16);
 }
 
-static void notice_request(note_kind_t kind, const char *text, const lv_font_t *font)
+static void notice_request(note_kind_t kind, const char *text)
 {
     lv_strlcpy(note, text, sizeof(note));
     note_kind = kind;
-    note_font = font;
     if ((cur == &APP_HOME || cur == &APP_PARENT) && !iris) notice_show();
     else note_waiting = true;
 }
@@ -212,11 +287,14 @@ static void app_switch(void)
 {
     if (cur && cur->close) cur->close();
     if (root) lv_obj_delete(root);
-    peek_remove();
+    visit_remove();
+    ui_full_screen(false);
     cur = target;
+    target = NULL;
     root = ui_layer(lv_screen_active(), 0, 0, SCR, SCR);
     cur->open(root);
     if (cur->home_button) ui_add_home_button(root);
+    if (S.voice != KIDS_VOICE_IDLE && cur != &APP_HOME) visit_start();      /* 刚点开应用就喊它 */
     if ((cur == &APP_HOME || cur == &APP_PARENT) && note_waiting) notice_show();
 }
 
@@ -228,9 +306,10 @@ void ui_go(const app_def_t *app)
 }
 
 /* ---------- 对外接口 ---------- */
-bool kids_ui_init(const kids_host_t *host, const void *art_bin)
+bool kids_ui_init(const kids_host_t *host, const void *art_bin, const void *font_bin)
 {
     H = host;
+    font_bind(font_bin);
     if (!art_bind(art_bin)) return false;
     lv_obj_set_style_bg_color(lv_screen_active(), lv_color_black(), 0);
     lv_obj_set_style_bg_opa(lv_screen_active(), LV_OPA_COVER, 0);
@@ -247,6 +326,7 @@ bool kids_ui_open(const char *app)
         if (S.time_up && APPS[i] != &APP_HOME) return false;
         if (S.bedtime && APPS[i] != &APP_HOME && APPS[i] != &APP_STORY) return false;
         ui_go(APPS[i]);
+        ui_hang_up();
         return true;
     }
     return false;
@@ -254,30 +334,21 @@ bool kids_ui_open(const char *app)
 
 const char *kids_ui_current(void) { return cur->name; }
 
-static void peek_gone(lv_anim_t *a) { LV_UNUSED(a); peek_remove(); }
-
 void kids_ui_voice(kids_voice_t state)
 {
+    const bool before = S.voice != KIDS_VOICE_IDLE, now = state != KIDS_VOICE_IDLE;
     S.voice = state;
+    if (now && !before) talk_start();
     if (state != KIDS_VOICE_SPEAKING && state != KIDS_VOICE_LISTENING) S.level = 0;
     if (cur == &APP_HOME) {
-        if (state != KIDS_VOICE_IDLE) home_show_friend();
-        return;
-    }
-    if (state != KIDS_VOICE_IDLE) {
-        if (!peek) {      /* 在别的应用里，小伙伴从屏幕下面探出头来 */
-            if (cur->pause) cur->pause();
-            peek = friend_create(lv_layer_top(), true);
-            if (iris) lv_obj_move_foreground(iris);
-            ui_anim(peek, ui_anim_y, 200, 0, 320, 0, lv_anim_path_overshoot, NULL);
-        }
-    } else if (peek && !iris) {
-        ui_anim(peek, ui_anim_y, 0, 200, 220, 0, lv_anim_path_ease_in, peek_gone);
-        if (cur->resume) cur->resume();
-    }
+        if (now) home_show_friend();
+    } else if (now && !before) visit_start();
+    else if (before && !now && visit) visit_end();
 }
 
 void kids_ui_voice_level(int percent) { S.level = LV_CLAMP(0, percent, 100); }
+void kids_ui_heard(const char *text) { if (S.voice != KIDS_VOICE_IDLE) talk_heard(text); }
+void kids_ui_says(const char *text) { if (S.voice != KIDS_VOICE_IDLE) talk_says(text); }
 void kids_ui_set(kids_setting_t id, int value)
 {
     S.set[id] = value;
@@ -302,14 +373,14 @@ void kids_ui_offline(bool on)
     if (cur == &APP_PARENT) parent_status();
 }
 
-void kids_ui_notice(const char *text, const lv_font_t *font)
+void kids_ui_notice(const char *text)
 {
-    if (text && text[0]) { notice_request(NOTE_TEXT, text, font); return; }
+    if (text && text[0]) { notice_request(NOTE_TEXT, text); return; }
     note_waiting = false;
     notice_close();
 }
-void kids_ui_activation(const char *code) { notice_request(NOTE_CODE, code, NULL); }
-void kids_ui_hotspot(const char *ssid) { notice_request(NOTE_HOTSPOT, ssid, NULL); }
+void kids_ui_activation(const char *code) { notice_request(NOTE_CODE, code); }
+void kids_ui_hotspot(const char *ssid) { notice_request(NOTE_HOTSPOT, ssid); }
 void kids_ui_transfer(const char *address, const char *code) { if (cur == &APP_PARENT) parent_transfer(address, code); }
 void kids_ui_received(int files, int permille) { if (cur == &APP_PARENT) parent_received(files, permille); }
 

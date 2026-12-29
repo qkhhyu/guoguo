@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <title>果果圆屏原型</title>
-<meta name="claude:search" content="一个给幼儿用的圆屏 AI 玩具界面原型，可以直接点和滑。屏幕是一颗戴着兔耳朵、会说话的小草莓，也能换成小柿子或小兔子。左右滑动会变成月亮、一篮胡萝卜、皮球、镜头和小剧场，分别打开故事、拔萝卜、戳泡泡、相册和动画。旁边的按钮可以代替孩子说话。画面是蓝天下的藤蔓上挂着一台圆形设备。">
+<meta name="claude:search" content="一个给幼儿用的圆屏 AI 玩具界面原型，可以直接点和滑。屏幕是一颗戴着兔耳朵、会说话的小草莓，也能换成小蓝猫或小兔子。左右滑动会变成月亮、一篮胡萝卜、皮球、镜头和小剧场，分别打开故事、拔萝卜、戳泡泡、相册和动画。旁边的按钮可以代替孩子说话。画面是蓝天下的藤蔓上挂着一台圆形设备。">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chiron+GoRound+TC:wght@500;800&display=swap" media="print" onload="this.media='all'">
 <style>
-:root{color-scheme:light dark;--sky:light-dark(#9AD5F1,#1C2558);--ink:light-dark(#3A1D10,#FFF1D6);--chip:light-dark(#fff,#33427F);--cloud:light-dark(#fff,#2C3A78);--main:#F2505E;--wood:light-dark(#6E4023,#3D2536);--leaf:light-dark(#5E8C3A,#3B5B4A);--leaf2:light-dark(#E07A2C,#7A4358)}
+:root{color-scheme:light dark;--sky:light-dark(#9AD5F1,#1C2558);--ink:light-dark(#3A1D10,#FFF1D6);--chip:light-dark(#fff,#33427F);--cloud:light-dark(#fff,#2C3A78);--main:#F2505E;--wood:light-dark(#6E4023,#3D2536);--leaf:light-dark(#5E8C3A,#3B5B4A);--leaf2:light-dark(#7DB85A,#46705A)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;overflow-x:clip}
@@ -46,28 +46,28 @@ small{display:block;font-size:14px;margin-top:22px;max-width:36em}
 <h2>替孩子对它说</h2>
 <div class="row talk" id="talk"></div>
 <h2>大人可以试试</h2>
-<div class="row"><button id="fruit">换成小柿子</button><button id="bed" aria-pressed="false">到睡觉时间了</button><button id="done" aria-pressed="false">今天玩够了</button><button id="net" aria-pressed="false">断网</button><button id="low" aria-pressed="false">快没电了</button><button id="mute" aria-pressed="false">打开声音</button></div>
+<div class="row"><button id="swap">换成小蓝猫</button><button id="bed" aria-pressed="false">到睡觉时间了</button><button id="done" aria-pressed="false">今天玩够了</button><button id="net" aria-pressed="false">断网</button><button id="low" aria-pressed="false">快没电了</button><button id="mute" aria-pressed="false">打开声音</button></div>
 <small>按住它头顶 1.5 秒，答一道乘法题，就能进入家长设置。画面、故事、照片和动画都和板子里的一样；对话是预设的，没有接 AI；默认没有声音，打开后由浏览器朗读。</small>
 </section>
 </main>
 <script>
 {
-const WASM='/*WASM*/',ART='/*ART*/';
+const WASM='/*WASM*/',ART='/*ART*/',FONT='/*FONT*/';
 const $=id=>document.getElementById(id),cv=$('screen'),cap=$('cap'),wait=ms=>new Promise(r=>setTimeout(r,ms));
 
-// 藤蔓：草莓、柿子，或者小兔子爱吃的胡萝卜
+// 藤蔓上挂着草莓，或者小蓝猫和小兔子爱吃的小鱼、胡萝卜
 function tree(k){
   const leaf=(x,y,r,s,c)=>`<path transform="translate(${x} ${y}) rotate(${r}) scale(${s})" d="M0 0C14-26 52-30 78 0C52 30 14 26 0 0Z" fill="var(--${c})"/>`;
-  const fruit=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})"><path d="M0-46V-20" stroke="var(--wood)" stroke-width="7"/><ellipse rx="40" ry="35" cy="12" fill="#F5822A"/><path d="M0 47A40 35 0 0 0 39 4C30 32 6 42-28 37Q-14 47 0 47Z" fill="#DB611B"/><path d="M0-24C-24-28-40-14-44 0C-26 6-12 0 0-8C12 0 26 6 44 0C40-14 24-28 0-24Z" fill="var(--leaf)"/></g>`;
+  const fish=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})"><path d="M-4-52V-6" stroke="var(--wood)" stroke-width="5"/><g transform="translate(0 10)" stroke="#DE6530" stroke-width="2.6" stroke-linejoin="round"><path d="M20 0C28-14 38-20 46-18C44-8 43-3 40 0C43 3 44 8 46 18C38 20 28 14 20 0Z" fill="#F47B3E"/><path d="M-38 2C-30-20 6-26 28-2C30 0 30 2 28 4C8 26-28 22-38 2Z" fill="#FF9A50"/><path d="M-36 5C-26 20 6 22 26 5C8 12-16 12-36 5Z" fill="#FFE3B8" stroke="none"/><circle cx="-22" cy="-3" r="4.4" fill="#3A1D10" stroke="none"/><circle cx="-23.5" cy="-4.6" r="1.6" fill="#fff" stroke="none"/><path d="M-10-12Q-16 0-10 11M2-6q5 5 0 10M13-5q5 5 0 9" fill="none" stroke-linecap="round"/></g></g>`;
   const seed=(x,y)=>`<ellipse cx="${x}" cy="${y}" rx="3" ry="4.5" fill="#FFE08A"/>`;
   const berry=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})"><path d="M0-52V-24" stroke="#4C8A39" stroke-width="6"/><path d="M0 52C-26 40-48 10-44-10C-40-28-16-32 0-26C16-32 40-28 44-10C48 10 26 40 0 52Z" fill="#F0414F"/><path d="M0 52C26 40 48 10 44-10C42-18 38-22 33-25C38 6 16 32-14 42Q-6 49 0 52Z" fill="#C31B38" opacity=".6"/>${seed(-22,-4)}${seed(0,2)}${seed(22,-4)}${seed(-12,20)}${seed(12,20)}${seed(0,36)}<path d="M0-30C-14-38-32-34-42-22C-28-20-22-20-14-22C-12-14-6-10 0-6C6-10 12-14 14-22C22-20 28-20 42-22C32-34 14-38 0-30Z" fill="#5FA544"/></g>`;
   const flower=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})">${[0,72,144,216,288].map(a=>`<ellipse cy="-13" rx="10" ry="12.5" transform="rotate(${a})" fill="#fff"/>`).join('')}<circle r="8" fill="#FFC83D"/></g>`;
   const root=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})"><path d="M0-52V-24" stroke="#4C8A39" stroke-width="6"/><path d="M-24-12C-30 12-14 44 0 56C14 44 30 12 24-12C14-26-14-26-24-12Z" fill="#FF8B2C"/><path d="M24-12C30 12 14 44 0 56L-4 51C8 38 18 8 12-22Q20-19 24-12Z" fill="#E9671B"/><path d="M-23 6Q-14 12-5 9M-15 26Q-9 29-3 27M22 16Q16 20 10 18" fill="none" stroke="#D9590F" stroke-width="4" stroke-linecap="round"/><path d="M-3-20C-26-28-32-44-26-54C-12-50 0-38 0-20Z" fill="#3F7F32"/><path d="M3-20C26-28 32-44 26-54C12-50 0-38 0-20Z" fill="#5FA544"/><path d="M0-16C-13-34-10-52 0-60C10-52 13-34 0-16Z" fill="#8CC95C"/></g>`;
-  const pic=[berry,fruit,root][k],vine=k!==1;$('tree').style.setProperty('--wood',vine?'light-dark(#4C8A39,#2F5A3C)':'');$('tree').style.setProperty('--leaf2',vine?'light-dark(#7DB85A,#46705A)':'');
+  const pic=[berry,fish,root][k];$('tree').style.setProperty('--wood',k===1?'':'light-dark(#4C8A39,#2F5A3C)');      // 小猫喜欢爬树
   const cloud=(x,y,s)=>`<g class="cloud" transform="translate(${x} ${y}) scale(${s})" fill="var(--cloud)"><circle r="22"/><circle cx="30" cy="-14" r="30"/><circle cx="66" cy="-2" r="25"/><rect x="-22" y="-2" width="112" height="25" rx="12"/></g>`;
   $('tree').innerHTML=cloud(150,190,1.2)+cloud(700,120,.8)+
   `<path d="M-20 34C240 6 420 58 700 40S1180-4 1520 46" fill="none" stroke="var(--wood)" stroke-width="22" stroke-linecap="round"/><path d="M930 36C980 46 1010 56 1040 76M330 34C380 62 392 80 402 104" fill="none" stroke="var(--wood)" stroke-width="10" stroke-linecap="round"/>`+
-  [[60,40,-24,1.1,'leaf'],[150,34,28,.9,'leaf2'],[250,30,-34,1,'leaf'],[404,104,40,.9,'leaf'],[420,46,-22,.8,'leaf2'],[560,46,34,1,'leaf'],[640,40,-38,.9,'leaf'],[846,36,24,1,'leaf2'],[1040,76,24,.8,'leaf2'],[1030,70,110,.6,'leaf'],[1140,20,-20,1,'leaf'],[1290,26,30,1.1,'leaf'],[1400,34,-30,.9,'leaf2']].map(a=>leaf(...a)).join('')+pic(300,118,.9)+pic(1290,92,.9)+(k===1?'':flower(470,52,.9)+flower(1100,34,.8)+flower(700,48,.7));
+  [[60,40,-24,1.1,'leaf'],[150,34,28,.9,'leaf2'],[250,30,-34,1,'leaf'],[404,104,40,.9,'leaf'],[420,46,-22,.8,'leaf2'],[560,46,34,1,'leaf'],[640,40,-38,.9,'leaf'],[846,36,24,1,'leaf2'],[1040,76,24,.8,'leaf2'],[1030,70,110,.6,'leaf'],[1140,20,-20,1,'leaf'],[1290,26,30,1.1,'leaf'],[1400,34,-30,.9,'leaf2']].map(a=>leaf(...a)).join('')+pic(300,118,.9)+pic(1290,92,.9)+flower(470,52,.9)+flower(1100,34,.8)+flower(700,48,.7);
 }
 
 tree(0);
@@ -90,9 +90,10 @@ function say(text){
 }
 
 let ex,mood=0,turn=0,bed=false,done=false,kind=0,off=false;
-const NAMES=['小草莓','小柿子','小兔子'],MAIN=['#F2505E','#F5822A','#FF8FA6'],ABOUT=['红红的，甜甜的','圆圆的，甜甜的','耳朵长长的，最爱吃胡萝卜'],who=()=>NAMES[kind],other=()=>(kind+1)%NAMES.length;
+const NAMES=['小草莓','小蓝猫','小兔子'],MAIN=['#F2505E','#93A9D3','#FF8FA6'],ABOUT=['红红的，甜甜的','脸圆圆的，最爱吃小鱼','耳朵长长的，最爱吃胡萝卜'],who=()=>NAMES[kind],other=()=>(kind+1)%NAMES.length;
 const str=p=>{const m=new Uint8Array(ex.memory.buffer);let e=p;while(m[e])e++;return new TextDecoder().decode(m.subarray(p,e))};
 const setMood=m=>{mood=m;ex.ui_voice(m)};
+let line;const write=(s,who)=>{new Uint8Array(ex.memory.buffer).set(new TextEncoder().encode(s+'\0'),line);ex['ui_'+who](line)};      // 写在小白板上
 let low=false;
 const status=()=>{const d=new Date;ex.ui_status(low?9:82,0,d.getHours()*60+d.getMinutes(),off?0:3)};
 
@@ -103,13 +104,14 @@ async function converse(heard,reply,app){
   const t=++turn,on=()=>t===turn;
   say('');cap.textContent='你：'+heard;
   setMood(1);await wait(1300);if(!on())return;
-  setMood(2);await wait(900);if(!on())return;
+  setMood(2);write(heard,'heard');await wait(900);if(!on())return;
   if(done)[reply,app]=['我困啦，明天再玩吧',0];
   else if(bed&&app>1)[reply,app]=['天黑啦，我们听故事好不好',1];
-  setMood(3);await say(reply);if(!on())return;
+  setMood(3);write(reply,'says');await say(reply);if(!on())return;
   if(app){ex.ui_open(app);await wait(350);if(!on())return;setMood(0)}
   else{setMood(4);await wait(1100);if(on())setMood(0)}
 }
+function hush(){turn++;setMood(0);say('')}      // 不聊了，和板子上一样：滑走、进设置、点一下屏幕都算
 async function listen(){
   const t=++turn;
   await wait(700);if(t!==turn)return;
@@ -119,12 +121,13 @@ async function listen(){
 
 const bytes=async s=>new Uint8Array(await new Response(new Blob([Uint8Array.from(atob(s),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
 (async()=>{
-  const[w,a]=await Promise.all([bytes(WASM),bytes(ART)]);
-  const env={say:p=>{say(str(p))},sfx:i=>SFX[i]?.(),talk:()=>{listen()},log:p=>console.warn(str(p)),setting:(i,v)=>{if(i===3)fruitChanged(v)},event:()=>{}};
+  const[w,a,f]=await Promise.all([bytes(WASM),bytes(ART),bytes(FONT)]);
+  const env={say:p=>{say(str(p))},sfx:i=>SFX[i]?.(),talk:()=>{if(mood===1){hush();cap.textContent='不聊了。'}else listen()},hang_up:hush,log:p=>console.warn(str(p)),setting:(i,v)=>{if(i===3)friendChanged(v)},event:()=>{}};
   ex=(await WebAssembly.instantiate(w,{env,wasi_snapshot_preview1:new Proxy({},{get:(_,k)=>k==='proc_exit'?()=>{throw new Error('界面程序中止')}:()=>0})})).instance.exports;
   ex._initialize?.();
-  const p=ex.ui_alloc(a.length);new Uint8Array(ex.memory.buffer).set(a,p);
-  ex.ui_boot(p,(Math.random()*4e9)>>>0);
+  const put=d=>{const p=ex.ui_alloc(d.length);new Uint8Array(ex.memory.buffer).set(d,p);return p};
+  line=ex.ui_alloc(1024);
+  ex.ui_boot(put(a),put(f),(Math.random()*4e9)>>>0);
   const ctx=cv.getContext('2d'),im=ctx.createImageData(360,360),out=new Uint32Array(im.data.buffer),lut=new Uint32Array(65536);
   for(let v=0;v<65536;v++)lut[v]=0xff000000|((v&31)*255/31|0)<<16|((v>>5&63)*255/63|0)<<8|((v>>11)*255/31|0);
   let last=performance.now(),k=0;
@@ -155,8 +158,8 @@ const drag=async dx=>{for(let i=0;i<=6;i++){ex.ui_touch(180-dx/2+dx*i/6,180,1);a
 cv.onkeydown=async e=>{if(!ex)return;if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();drag(e.key==='ArrowRight'?-200:200)}else if(e.key==='Enter'||e.key===' '){e.preventDefault();ex.ui_touch(180,180,1);await wait(80);ex.ui_touch(180,180,0)}};
 const flip=(b,v)=>b.setAttribute('aria-pressed',v);
 $('bed').onclick=e=>{if(!ex)return;turn++;setMood(0);bed=!bed;flip(e.currentTarget,bed);ex.ui_bedtime(+bed);say(bed?`天黑啦，${who()}也困了。`:'天亮啦，早上好！')};
-function fruitChanged(v){kind=v;tree(v);document.documentElement.style.setProperty('--main',MAIN[v]);$('fruit').textContent='换成'+NAMES[other()]}
-$('fruit').onclick=()=>{if(!ex)return;turn++;setMood(0);ex.ui_theme(other());setTimeout(()=>say(`你好呀，我是${who()}`),700)};
+function friendChanged(v){kind=v;tree(v);document.documentElement.style.setProperty('--main',MAIN[v]);$('swap').textContent='换成'+NAMES[other()]}
+$('swap').onclick=()=>{if(!ex)return;turn++;setMood(0);ex.ui_theme(other());setTimeout(()=>say(`你好呀，我是${who()}`),700)};
 $('net').onclick=e=>{if(!ex)return;off=!off;flip(e.currentTarget,off);ex.ui_offline(+off);status();cap.textContent=off?'网断了。点一下它，看它怎么说。':'网络恢复了。'};
 $('low').onclick=e=>{if(!ex)return;low=!low;flip(e.currentTarget,low);status();if(!low)say('谢谢你，我吃饱啦！')};
 $('done').onclick=e=>{if(!ex)return;turn++;setMood(0);done=!done;flip(e.currentTarget,done);ex.ui_time_up(+done);if(!done)say('又可以一起玩啦！')};

@@ -78,6 +78,7 @@ static void story_pause(void)
 {
     if (!view || !playing) return;
     set_playing(false);
+    ui_show(btn, false);      /* 停下来是为了聊天，不用请孩子点播放 */
     held = true;
 }
 static void story_resume(void)

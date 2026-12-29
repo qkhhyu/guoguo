@@ -1,4 +1,4 @@
-// 小草莓，戴着兔耳朵发箍，别着胡萝卜。比小柿子多 6 张兔耳朵，见 ui/theme.c。
+// 小草莓，戴着兔耳朵发箍，别着胡萝卜。角色要用哪些图，见 ui/theme.c。
 import { C, lin, rad, face } from './palette.mjs';
 import { carrot, ear, earLined, headband } from './bunny.mjs';
 
@@ -43,11 +43,6 @@ const night = `<defs>${dim}${rad('b', [[0, '#B8475C'], [0.4, '#8E2F4B'], [0.78, 
   <g opacity=".5">${seeds(180, 360, 360, skipFull, '#E0A878')}</g>
   <path d="M34 172C36 120 62 78 96 56" fill="none" stroke="#D9CCF2" stroke-width="11" stroke-linecap="round" opacity=".45"/><circle cx="33" cy="200" r="6" fill="#D9CCF2" opacity=".45"/><g filter="url(#d)">${deco}</g>`;
 
-const berry = 'M150 32C104 18 40 34 16 86C-4 132 14 176 30 200H270C286 176 304 132 284 86C260 34 196 18 150 32Z';
-const peek = `<defs>${rad('b', [[0, '#FF8480'], [0.45, '#F9545C'], [1, RED]], 0.4, 0.2, 0.8)}<clipPath id="p"><path d="${berry}"/></clipPath></defs><path d="${berry}" fill="url(#b)"/>
-  <g clip-path="url(#p)"><path d="M46 62Q100 116 150 104Q200 116 254 62Q150 10 46 62Z" fill="#8E0F2B" opacity=".2"/>${seeds(150, 300, 190, (x, y) => inOval(x, y, 150, 128, 122, 56) || inOval(x, y, 150, 52, 96, 44) || Math.hypot(x - 248, y - 92) < 34)}</g>
-  <path d="M30 138C32 104 48 78 74 62" fill="none" stroke="#FFD5D0" stroke-width="10" stroke-linecap="round" opacity=".75"/>${carrot(252, 84, 0.8, 34)}`;
-
 const cheek = `<defs>${rad('k', [[0, '#FFC2C6', 0.9], [0.55, '#FFB0B8', 0.65], [1, '#FFB0B8', 0]], 0.5, 0.5, 0.5)}</defs><ellipse cx="30" cy="20" rx="30" ry="20" fill="url(#k)"/>`;
 const smallCrown = (x, y, s) => `<g transform="translate(${x} ${y}) scale(${s}) translate(-120 -50)">${leaf}</g>`;
 const button = `<defs>${lin('b', '#FF6B70', RED)}</defs>${earLined('fold', 46, 58, -10, 0.5)}${earLined('up', 86, 58, 10, 0.5, true)}<g transform="translate(0 30)"><ellipse cx="66" cy="70" rx="62" ry="54" fill="#fff"/><ellipse cx="66" cy="72" rx="55" ry="50" fill="url(#b)"/>
@@ -62,7 +57,6 @@ const EW = 100, EH = 120, DW = 124, DH = 140;
 export const strawberry = [
   ['strawberry_body', FULL, FULL, 0, body],
   ['strawberry_night', FULL, FULL, 0, night],
-  ['strawberry_peek', 300, 190, 1, peek],
   ['strawberry_leaf', 240, 116, 1, leaf],
   ['strawberry_leaf_up', 240, 116, 1, leafUp],
   ['strawberry_leaf_down', 240, 116, 1, leafDown],

@@ -30,7 +30,7 @@ static void build(lv_obj_t *page, int i)
 {
     switch (i) {
     case P_FRIEND:
-        friend_create(page, false);
+        friend_create(page);
         break;
     case P_STORY: {
         ui_img(page, art(ART_HOME_MOON), 0, 0);
@@ -73,10 +73,17 @@ static void mark(int index)
     }
 }
 
+void home_dots(bool on)      /* 小白板挂出来时，会盖住这几个圆点的地方 */
+{
+    const int n = page_count();
+    for (int i = 0; i < P_COUNT; i++) if (dots[i]) ui_show(dots[i], on && n > 1 && i < n);
+}
+
 static void settle(int i)
 {
     last = i;
     mark(i);
+    if (i != P_FRIEND) ui_hang_up();      /* 滑走了就是不想聊了，别一直听着 */
     if (S.voice == KIDS_VOICE_IDLE) H->say(i == P_FRIEND ? T->hello : SAY[i]);      /* 正在对话时不插嘴 */
 }
 
@@ -85,21 +92,24 @@ static void tap(int i, lv_point_t p)
     H->sfx(KIDS_SFX_TAP);
     if (i != P_FRIEND) { ui_go(APP[i]); return; }
     friend_giggle(p);
-    if (S.time_up) H->say("我困啦，明天再来找我玩吧");
-    else if (S.offline) H->say("我现在连不上网，不能聊天。往左滑，听故事、玩游戏都可以");
+    if (S.time_up) talk_tell("我困啦，明天再来找我玩吧");
+    else if (S.offline) talk_tell("我现在连不上网，不能聊天。往左滑，听故事、玩游戏都可以");
     else H->talk();
 }
 
 /* 家长入口：按住小伙伴的头顶 1.5 秒。孩子误触后还有一道乘法题。 */
 static void hold(int i, lv_point_t p)
 {
-    if (i == P_FRIEND && p.y < 100) ui_go(&APP_PARENT);
+    if (i != P_FRIEND || p.y >= 100) return;
+    ui_hang_up();
+    ui_go(&APP_PARENT);
 }
 
 static void home_open(lv_obj_t *root)
 {
-    if (last >= page_count()) last = 0;
+    if (last >= page_count() || S.voice != KIDS_VOICE_IDLE) last = P_FRIEND;      /* 换小伙伴时可能正聊着 */
     const pager_def_t def = {.count = page_count(), .build = build, .settle = settle, .tap = tap, .hold = hold};
+    for (int i = 0; i < P_COUNT; i++) dots[i] = NULL;      /* 小伙伴一创建就会来问圆点，这时还没有 */
     pager = pager_create(root, &def, last);
     for (int i = 0; i < P_COUNT; i++) dots[i] = ui_dot(root, 0, 0, 9, 9, 0xFFFFFF);
     mark(last);

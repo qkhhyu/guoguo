@@ -1,5 +1,5 @@
 // 自带的内容：故事封面、照片和动画。没插存储卡也有得玩。标题和故事文字在 ui/builtin.c。
-import { C, lin, rad, star, cloud, calyx, face } from './palette.mjs';
+import { C, lin, rad, star, cloud } from './palette.mjs';
 import { bunny } from './bunny.mjs';
 
 const rabbit = `<defs>${lin('s', '#1B3A5E', '#3F7C8C')}${rad('g', [[0, '#FFE9A8', 0.95], [1, '#FFC65A', 0]], 0.5, 0.5, 0.5)}</defs><rect width="360" height="360" fill="url(#s)"/>
@@ -53,7 +53,7 @@ const sandcastle = `<defs>${lin('s', '#7CCBEA', '#D8F1F0')}</defs><rect width="3
   <path d="M256 330L292 132" stroke="#fff" stroke-width="9" stroke-linecap="round"/><path d="M196 164Q232 74 306 98Q368 122 352 206Q316 176 276 186Q240 150 196 164Z" fill="${C.red}"/><path d="M240 156Q264 104 306 98Q316 140 302 178L276 186Q260 166 240 156Z" fill="#FFF7EA"/>
   <g fill="#E0AE62"><rect x="74" y="238" width="124" height="82" rx="6"/><rect x="58" y="206" width="42" height="114" rx="5"/><rect x="172" y="206" width="42" height="114" rx="5"/></g>
   <g fill="#F2C983"><rect x="74" y="238" width="84" height="82" rx="6"/><rect x="58" y="206" width="28" height="114" rx="5"/><rect x="172" y="206" width="28" height="114" rx="5"/></g>
-  <path d="M50 208L79 166L108 208Z" fill="${C.persimmon}"/><path d="M164 208L193 166L222 208Z" fill="${C.persimmon}"/><path d="M116 320V288Q136 266 156 288V320Z" fill="#8F5629"/>
+  <path d="M50 208L79 166L108 208Z" fill="${C.orange}"/><path d="M164 208L193 166L222 208Z" fill="${C.orange}"/><path d="M116 320V288Q136 266 156 288V320Z" fill="#8F5629"/>
   <path d="M136 238V196" stroke="#8F5629" stroke-width="5"/><path d="M138 196L172 207L138 220Z" fill="${C.blue}"/>`;
 
 const sea = `<defs>${lin('s', '#6FD0DB', '#0F5C7A')}</defs><rect width="360" height="360" fill="url(#s)"/><g fill="#fff" opacity=".14"><path d="M60 0L120 0L70 300L-20 300Z"/><path d="M190 0L236 0L250 280L170 280Z"/></g>

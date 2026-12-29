@@ -67,7 +67,7 @@ run(ZIG, ['cc', '-target', 'wasm32-wasi', '-O2', '-mexec-model=reactor', '-Wl,-z
 // 打包成一个可双击打开的网页
 if (existsSync(at('sim/page.html'))) {
   const b64 = (f) => deflateRawSync(readFileSync(at(f)), { level: 9 }).toString('base64');
-  const html = readFileSync(at('sim/page.html'), 'utf8').replace('/*WASM*/', () => b64('build/ui.wasm')).replace('/*ART*/', () => b64('build/art.bin'));
+  const html = readFileSync(at('sim/page.html'), 'utf8').replace('/*WASM*/', () => b64('build/ui.wasm')).replace('/*ART*/', () => b64('build/art.bin')).replace('/*FONT*/', () => b64('build/font-demo.bin'));
   writeFileSync(at('prototype.html'), html);
   console.log(`prototype.html ${(html.length / 1048576).toFixed(2)} MB`);
 }

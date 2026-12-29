@@ -1,8 +1,8 @@
-// 界面美术：桌面的圆东西、按钮和小道具。角色在 persimmon.mjs 和 strawberry.mjs。
+// 界面美术：桌面的圆东西、按钮和小道具。小伙伴在 strawberry.mjs、cat.mjs 和 bunny.mjs。
 // 每一项：[名字, 宽, 高, 是否带透明, SVG 内容]。整屏图 360×360 不带透明，绘制最快。
 import { C, lin, rad, star, cloud } from './palette.mjs';
-import { persimmon } from './persimmon.mjs';
 import { strawberry } from './strawberry.mjs';
+import { catFriend } from './cat.mjs';
 import { bunny, bunnyFriend, carrot, carrotGhost } from './bunny.mjs';
 import { garden } from './garden.mjs';
 import { parent } from './parent.mjs';
@@ -93,11 +93,14 @@ const moonDisc = `<defs>${rad('m', [[0, '#FFF6D2'], [0.6, C.moon], [1, C.moonSha
   <g fill="none" stroke="#8A5A1E" stroke-width="6.5" stroke-linecap="round"><path d="M50 94q13 12 26 0"/><path d="M116 94q13 12 26 0"/><path d="M86 118q10 10 20 0"/></g>
   <ellipse cx="44" cy="116" rx="12" ry="7.5" fill="#F59A6A" opacity=".65"/><ellipse cx="148" cy="116" rx="12" ry="7.5" fill="#F59A6A" opacity=".65"/>`;
 
-const play = `<circle cx="60" cy="60" r="58" fill="#fff" opacity=".94"/><path d="M48 36L86 60L48 84Z" fill="${C.persimmon}" stroke="${C.persimmon}" stroke-width="12" stroke-linejoin="round"/>`;
+const play = `<circle cx="60" cy="60" r="58" fill="#fff" opacity=".94"/><path d="M48 36L86 60L48 84Z" fill="${C.orange}" stroke="${C.orange}" stroke-width="12" stroke-linejoin="round"/>`;
 const heart = `<path d="M24 42C-8 20 8 0 24 13C40 0 56 20 24 42Z" fill="#FF5A6E"/><path d="M11 16Q13 10 19 10" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" opacity=".8"/>`;
 
+// 小白板的小尖角：指着小伙伴的嘴。底边盖住白板的白框，和 ui/bubble.c 的颜色一样
+const tail = `<path d="M9 24V20Q9 10 3 4Q21 7 34 20V24Z" fill="#FFF8EA"/><path d="M0 20H9Q9 10 3 4Q21 7 34 20H44" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round"/>`;
+
 export const UI_ART = [
-  ...persimmon, ...strawberry, ...bunnyFriend, ...garden,
+  ...strawberry, ...catFriend, ...bunnyFriend, ...garden,
   ['home_moon', FULL, FULL, 0, homeMoon],
   ['home_ball', FULL, FULL, 0, homeBall],
   ['home_stage', FULL, FULL, 0, homeStage],
@@ -119,5 +122,7 @@ export const UI_ART = [
   ['carrot_empty', 40, 40, 1, carrotGhost(20, 22, 0.47, 24)],
   ['bunny', 130, 196, 1, bunny(65, 184, 0.92)],
   ['heart', 48, 48, 1, heart],
+  ['tail_up', 44, 24, 1, tail],
+  ['tail_down', 44, 24, 1, `<g transform="matrix(1 0 0 -1 0 24)">${tail}</g>`],
   ...parent,
 ];

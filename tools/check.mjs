@@ -12,6 +12,8 @@ const ok = (name, pass, info = '') => { if (!pass) bad++; console.log(`${pass ? 
 const kb = (n) => (n / 1024).toFixed(1) + ' KB';
 const all = [], boot = async (seed) => { const ui = await start(seed); all.push(ui); return ui; };
 const HOME = [180, 336];
+const count = (ui, name) => ui.log.filter(l => l[0] === name).length;
+const buddy = (ui) => { const [r, g, b] = ui.rgb().subarray((350 * 360 + 180) * 3); return r > 215 && g < 120 && b < 130; };      // 小草莓在不在屏幕下面
 
 // ---------- 1. 桌面和小伙伴 ----------
 {
@@ -31,7 +33,50 @@ const HOME = [180, 336];
   ui.ex.ui_voice(1); ui.ex.ui_level(70); ui.run(500); snap();
   ui.ex.ui_voice(2); ui.run(700); snap();
   ui.ex.ui_voice(3); ui.ex.ui_level(85); ui.run(400); snap();
+  ui.swipe(-190);
+  ok('聊到一半滑走就挂断，接着念这一页的名字', count(ui, 'hang_up') === 1 && ui.said().at(-1) === '听故事');
+  ui.swipe(190); ui.ex.ui_voice(1); ui.run(300); ui.tap(180, 60, 1700); ui.run(900);
+  ok('聊到一半进家长设置，也会挂断', count(ui, 'hang_up') === 2 && ui.app() === 'parent');
   sheet(dir + '1-home.png', shots);
+}
+
+// ---------- 1b. 聊天时的小白板 ----------
+{
+  const ui = await boot(), shots = [], snap = () => shots.push(ui.rgb()), words = () => ui.texts().replace(/\n/g, '');
+  // 一页一页看完，拼起来
+  let pages = [], cut = 0, area;
+  const read = (ms) => { for (let t = 0; t < ms; t += 99) { ui.run(99); if (words() !== (pages.at(-1) ?? '')) { pages.push(words()); inside(); } } };
+  // 屏幕是圆的：白板伸到圆外面的地方不能有字，有就是被切掉了。area：没有爪子和圆角的那几行
+  const inside = () => { const f = new Uint16Array(ui.ex.memory.buffer, ui.ex.ui_fb(), 129600); for (let y = area[0]; y < area[1]; y++) for (let x = 26; x < 334; x++) if (Math.hypot(x - 179.5, y - 179.5) > 178 && (f[y * 360 + x] >> 11) < 26) cut++; };
+  const LONG = '好呀，从前有一只小兔子，它住在一座圆圆的小山上，每天晚上都要看着月亮睡觉。有一天月亮不见了，小兔子就提着灯笼去找它，你猜它找到了没有？';
+  ui.run(100);
+  for (const k of [0, 1, 2]) {
+    ui.ex.ui_theme(k); ui.run(1000); area = [k ? 310 : 292, 356];
+    ui.ex.ui_voice(4); ui.run(400); const blank = words();
+    ui.ex.ui_voice(1); ui.ex.ui_level(60); ui.run(400); snap(); const hint = words();
+    pages = []; ui.ex.ui_voice(2); ui.heard('给我讲一个小兔子的故事吧。'); read(300); snap(); read(2500);
+    ok(`${['小草莓', '小蓝猫', '小兔子'][k]}：听的时候有提示，听到的话写出来`, blank === '' && hint === '我在听，你说吧' && pages.join('') === '你说：给我讲一个小兔子的故事吧。', pages.join('｜'));
+    pages = []; ui.ex.ui_voice(3); ui.ex.ui_level(70); ui.says(LONG); read(300); snap(); read(2500); snap(); read(16000);
+    ok('长长的回答一页一页写全，一字不差', pages.join('') === LONG, pages.join('｜'));
+    ui.ex.ui_voice(1); ui.run(1800); const again = words(); ui.ex.ui_voice(0); ui.run(400);
+    ok('说完又提示可以说话了，聊完就收走', again === hint && words() === '');
+  }
+  ok('字都在圆里面，没有被边上切掉', cut === 0, `切掉 ${cut} 个点`);
+  ui.ex.ui_voice(3); ui.says('好呀😀，我们去玩吧🎉\n走！'); ui.run(300);
+  ok('表情符号不写，也不留空框', words() === '好呀，我们去玩吧 走！', words());
+  ui.says('% self.toy.open_app'); ui.run(300);
+  ok('小智自己用的工具名不写出来', words() === '好呀，我们去玩吧 走！');
+  ui.ex.ui_theme(0); ui.run(1000);
+  ok('聊到一半换小伙伴，字还在', words() === '好呀，我们去玩吧 走！');
+  ui.ex.ui_voice(0); ui.run(500); ui.ex.ui_open(3); ui.run(900); ui.ex.ui_voice(1); ui.run(500); snap(); const top = words();
+  ui.ex.ui_voice(3); ui.ex.ui_level(70); ui.says(LONG); area = [2, 62]; pages = []; read(700); snap(); read(8000);
+  ok('看照片时喊它，字写在上面，也没有被切掉', top === '我在听，你说吧' && LONG.startsWith(pages.slice(0, -1).join('')) && pages.length > 2 && cut === 0, pages.join('｜'));
+  ui.ex.ui_voice(0); ui.run(500); ui.ex.ui_open(0); ui.run(900);
+  ui.ex.ui_offline(1); ui.tap(180, 200); ui.run(400); snap();
+  ok('连不上网时，说的话也写出来', words().includes('连不上网'), words());
+  ui.run(9000);
+  ok('过一会儿自己收走', words() === '');
+  sheet(dir + '1-talk.png', shots);
 }
 
 // ---------- 2. 听故事、玩游戏 ----------
@@ -101,18 +146,49 @@ const HOME = [180, 336];
 // ---------- 3. 相册、小剧场、别的应用里喊小伙伴 ----------
 {
   const ui = await boot(), shots = [], snap = () => shots.push(ui.rgb());
-  ui.run(100); ui.ex.ui_open(3); ui.run(900); snap(); ui.tap(120, 200); ui.run(420); snap(); ui.swipe(-190); snap();
-  ui.ex.ui_open(4); ui.run(700); snap(); ui.run(1000); snap(); ui.run(1300); snap();
-  ui.tap(180, 150); ui.run(200); snap();
+  ui.run(100); ui.ex.ui_open(3); ui.run(900); snap(); const first = buddy(ui); ui.run(4300); snap();
+  ok('看照片时，小伙伴待几秒就躲起来，照片铺满屏幕', first && !buddy(ui));
+  ui.swipe(-190); snap(); const away = !buddy(ui); ui.tap(...HOME); ui.run(420); snap();
+  ok('翻照片时不出来，点一下才回来', away && buddy(ui) && ui.app() === 'album');
+  // 喊它：来的是个小的，不能挡住照片。点一下就不聊了，这一下不算点照片
+  ui.run(5000); const plain = ui.rgb(), hearts = () => ui.log.filter(l => l[0] === 'sfx' && l[1] === 3).length, h0 = hearts();
+  ui.ex.ui_voice(3); ui.ex.ui_level(80); ui.says('这是你画的画吗？我也想学画画，你教教我好不好'); ui.run(700); snap();
+  const now = ui.rgb(); let covered = 0;
+  for (let i = 0; i < plain.length; i += 3) covered += plain[i] !== now[i] || plain[i + 1] !== now[i + 1] || plain[i + 2] !== now[i + 2];
+  ok('喊它时只来个小的，加上说的话，照片还看得见', covered / 129600 > 0.05 && covered / 129600 < 0.3, `挡住 ${(covered / 1296).toFixed(0)}% 屏`);
+  ui.tap(180, 120); ui.run(500);
+  ok('点一下屏幕就不聊了，照片恢复原样', count(ui, 'hang_up') === 1 && hearts() === h0 && ui.rgb().equals(plain));
+  ui.tap(180, 180); ui.run(300); ui.tap(...HOME); ui.run(900);
+  ok('点一下照片，再点小伙伴，就回到桌面', ui.app() === 'home');
+
+  const same = () => { const f = ui.rgb(); ui.run(300); return f.equals(ui.rgb()); };
+  ui.ex.ui_open(4); ui.run(700); snap(); ui.run(1000); snap(); ui.run(3300); snap();
+  ok('放动画时小伙伴也会躲起来', !buddy(ui) && !same());
+  ui.tap(180, 150); ui.run(400); snap(); ui.run(5000);
+  ok('点一下停住，它回来，一直等着', buddy(ui) && same());
   ui.swipe(-190); ui.run(1200); ui.run(1900); snap();
   ok('小剧场左右滑换节目', ui.said().includes('小火车出发啦'));
+  ui.run(2500);
+  ok('停住时换一个，放起来以后它照样躲', !buddy(ui) && !same());
   ui.ex.ui_voice(1); ui.ex.ui_level(60); ui.run(700); snap();
+  ui.ex.ui_voice(2); ui.run(500); snap();
+  ui.tap(180, 150); ui.run(600);
+  ok('动画停着等它聊；不聊了，动画接着放', count(ui, 'hang_up') === 2 && !same());
   ui.ex.ui_voice(3); ui.ex.ui_level(80); ui.run(500); snap();
   ui.ex.ui_open(1); ui.run(1000); ui.ex.ui_voice(0); ui.run(400);
+  ok('在动画里说"听故事"能直接切换', ui.app() === 'story');
   ui.tap(180, 150); ui.run(2500); const tales = () => ui.said().filter(s => s.startsWith('从前')).length, n0 = tales();
   ui.ex.ui_voice(1); ui.run(600); const quiet = ui.said().at(-1) === ''; ui.ex.ui_voice(0); ui.run(600);
   ok('讲故事时喊它会停下，聊完接着讲', quiet && tales() === n0 + 1);
-  ok('在动画里说"听故事"能直接切换', ui.app() === 'story');
+  ui.ex.ui_voice(1); ui.run(600); snap(); ui.tap(180, 150); ui.run(600);
+  ok('点一下不聊了，也接着讲', tales() === n0 + 2 && buddy(ui));
+  ui.ex.ui_voice(1); ui.run(100); ui.ex.ui_voice(0); ui.run(60); ui.ex.ui_voice(1); ui.run(900); snap();
+  const h1 = count(ui, 'hang_up'); ui.tap(180, 100); ui.run(600);
+  ok('刚要走又被喊回来，还能接着聊', count(ui, 'hang_up') === h1 + 1);
+  // 点开故事的同时喊它：故事要等聊完再讲
+  ui.tap(...HOME); ui.run(900); ui.ex.ui_open(1); ui.run(1000); const n1 = tales();
+  ui.tap(180, 150); ui.ex.ui_voice(1); ui.run(900); const waits = ui.said().at(-1) === ''; ui.ex.ui_voice(0); ui.run(500);
+  ok('点开故事的同时喊它，聊完才开始讲', waits && ui.said().at(-1).startsWith('从前'), String(tales() - n1));
   sheet(dir + '3-media-voice.png', shots);
 }
 
@@ -151,6 +227,10 @@ const qr = (ui) => { const f = ui.rgb(), px = new Uint8ClampedArray(360 * 360 * 
 
   open(ui, '伙伴'); snap(); ui.tap(180, 172); ui.run(900); snap();
   ok('家长可以换小伙伴，并通知固件保存', did('setting').split('|').includes('3,1'));
+  ui.tap(180, 230); ui.run(200); snap(); ui.ex.ui_open(0); ui.run(900); ui.ex.ui_voice(3); ui.says('你好呀'); ui.run(400); const hush = !ui.texts().includes('你好呀');
+  ui.ex.ui_voice(0); ui.run(300); enter(ui); open(ui, '伙伴'); ui.tap(180, 230); ui.run(200); ui.ex.ui_open(0); ui.run(900); ui.ex.ui_voice(3); ui.says('你好呀'); ui.run(400);
+  ok('家长可以关掉聊天的文字，再打开又有了', hush && ui.texts().includes('你好呀') && did('setting').endsWith('5,0|5,1'));
+  ui.ex.ui_voice(0); ui.run(300); enter(ui); open(ui, '伙伴');
   ui.tap(...HOME); ui.run(200);
 
   open(ui, '网络'); snap();
@@ -195,7 +275,7 @@ const qr = (ui) => { const f = ui.rgb(), px = new Uint8ClampedArray(360 * 360 * 
   const ui = await boot(), shots = [], snap = () => shots.push(ui.rgb());
   ui.run(100); ui.ex.ui_theme(1); ui.run(900);
   ui.ex.ui_bedtime(1); ui.run(1500); snap(); ui.swipe(-190); snap(); ui.swipe(-190); ui.run(100);
-  ok('晚安时间只剩小伙伴和故事', ui.ex.ui_open(2) === 0 && ui.ex.ui_open(4) === 0 && ui.said().slice(-2).join('|') === '听故事|我是小柿子，点点我，跟我说话吧');
+  ok('晚安时间只剩小伙伴和故事', ui.ex.ui_open(2) === 0 && ui.ex.ui_open(4) === 0 && ui.said().slice(-2).join('|') === '听故事|我是小蓝猫，点点我，跟我说话吧');
   ui.ex.ui_bedtime(0); ui.run(900); ui.ex.ui_time_up(1); ui.run(1500);
   ok('时间到了打不开别的应用', ui.ex.ui_open(1) === 0 && ui.app() === 'home');
   ui.ex.ui_time_up(0); ui.run(900);
@@ -219,7 +299,7 @@ const qr = (ui) => { const f = ui.rgb(), px = new Uint8ClampedArray(360 * 360 * 
   }
   ui.swipe(-190);
   ui.swipe(190);
-  ok('每个角色都会自我介绍', [1, 0, 2, 0].every(k => { const a = ui.said().at(-1); ui.ex.ui_theme(k); ui.run(900); ui.swipe(-190); ui.swipe(190); return a !== ui.said().at(-1) && ui.said().at(-1).startsWith('我是' + ['小草莓', '小柿子', '小兔子'][k]); }));
+  ok('每个角色都会自我介绍', [1, 0, 2, 0].every(k => { const a = ui.said().at(-1); ui.ex.ui_theme(k); ui.run(900); ui.swipe(-190); ui.swipe(190); return a !== ui.said().at(-1) && ui.said().at(-1).startsWith('我是' + ['小草莓', '小蓝猫', '小兔子'][k]); }));
   const talks = () => ui.log.filter(l => l[0] === 'talk').length, t0 = talks();
   ui.ex.ui_offline(1); ui.tap(180, 200); ui.run(300);
   ok('断网时点它，会提议离线玩法', talks() === t0 && ui.said().at(-1).includes('连不上网'));
@@ -283,10 +363,11 @@ const qr = (ui) => { const f = ui.rgb(), px = new Uint8ClampedArray(360 * 360 * 
   };
   cost('小伙伴待机', () => ui.run(600), 4000, 0.15);
   cost('小伙伴听', () => { ui.ex.ui_voice(1); ui.ex.ui_level(70); ui.run(300); }, 2000, 0.35, true);
-  cost('小伙伴说话', () => { ui.ex.ui_voice(3); ui.ex.ui_level(70); ui.run(300); }, 2000, 0.25, true);
+  cost('小伙伴边说边写字', () => { ui.ex.ui_voice(3); ui.ex.ui_level(70); ui.says('从前有一只小兔子，它住在一座圆圆的小山上，每天晚上都要看着月亮睡觉。'); ui.run(300); }, 6000, 0.25, true);
   cost('戳泡泡', () => { ui.ex.ui_voice(0); ui.ex.ui_open(2); ui.run(1200); }, 3000, 0.8);
   cost('拔萝卜', () => { ui.ex.ui_open(5); ui.run(1800); }, 3000, 0.3);
   cost('听故事', () => { ui.ex.ui_open(1); ui.run(1200); ui.tap(180, 150); ui.run(900); }, 3000, 0.3);
+  cost('看着照片听它说话', () => { ui.ex.ui_voice(0); ui.ex.ui_open(3); ui.run(6000); ui.ex.ui_voice(3); ui.says('从前有一只小兔子，它住在一座圆圆的小山上，每天晚上都要看着月亮睡觉。'); ui.run(500); }, 6000, 0.25, true);
 }
 
 // ---------- 7. 念出来的每句话，板子的语音包里都要有录音 ----------

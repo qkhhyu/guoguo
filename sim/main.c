@@ -8,6 +8,7 @@
 IMPORT(say) void js_say(const char *s);
 IMPORT(sfx) void js_sfx(int id);
 IMPORT(talk) void js_talk(void);
+IMPORT(hang_up) void js_hang_up(void);
 IMPORT(log) void js_log(const char *s);
 IMPORT(setting) void js_setting(int id, int value);
 IMPORT(event) void js_event(const char *name, int on);
@@ -120,9 +121,9 @@ static void read_touch(lv_indev_t *i, lv_indev_data_t *d)
 
 /* ---------- 给 JS 用 ---------- */
 EXPORT(ui_alloc) void *ui_alloc(int n) { return aligned_alloc(16, (size_t)(n + 15) & ~15u); }
-EXPORT(ui_boot) void ui_boot(const void *art_bin, uint32_t seed)
+EXPORT(ui_boot) void ui_boot(const void *art_bin, const void *font_bin, uint32_t seed)
 {
-    static const kids_host_t host = {.say = js_say, .sfx = sfx, .talk = js_talk, .read = read_tale, .count = count, .announce = announce, .cover = cover,
+    static const kids_host_t host = {.say = js_say, .sfx = sfx, .talk = js_talk, .hang_up = js_hang_up, .read = read_tale, .count = count, .announce = announce, .cover = cover,
                                      .media = media, .show_view = show_view, .setting = setting, .wifi_setup = wifi_setup, .transfer = transfer,
                                      .alloc_big = alloc_big, .free_big = free_big};
     lv_init();
@@ -136,7 +137,7 @@ EXPORT(ui_boot) void ui_boot(const void *art_bin, uint32_t seed)
     lv_indev_t *in = lv_indev_create();
     lv_indev_set_type(in, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(in, read_touch);
-    kids_ui_init(&host, art_bin);
+    kids_ui_init(&host, art_bin, font_bin);
 }
 EXPORT(ui_step) uint32_t ui_step(int ms)      /* 前进 ms 毫秒，返回这段时间重绘的像素数 */
 {
@@ -161,9 +162,11 @@ EXPORT(ui_open) int ui_open(int app)
 EXPORT(ui_current) const char *ui_current(void) { return kids_ui_current(); }
 EXPORT(ui_voice) void ui_voice(int s) { kids_ui_voice((kids_voice_t)s); }
 EXPORT(ui_level) void ui_level(int v) { kids_ui_voice_level(v); }
+EXPORT(ui_heard) void ui_heard(const char *s) { kids_ui_heard(s); }
+EXPORT(ui_says) void ui_says(const char *s) { kids_ui_says(s); }
 EXPORT(ui_theme) void ui_theme(int i) { kids_ui_theme(THEMES[i].id); }
-EXPORT(ui_code) void ui_code(int on) { if (on) kids_ui_activation("580316"); else kids_ui_notice(NULL, NULL); }
-EXPORT(ui_hotspot) void ui_hotspot(int on) { if (on) kids_ui_hotspot("Xiaozhi-1234"); else kids_ui_notice(NULL, NULL); }
+EXPORT(ui_code) void ui_code(int on) { if (on) kids_ui_activation("580316"); else kids_ui_notice(NULL); }
+EXPORT(ui_hotspot) void ui_hotspot(int on) { if (on) kids_ui_hotspot("Xiaozhi-1234"); else kids_ui_notice(NULL); }
 EXPORT(ui_own) void ui_own(int n) { own = n; }      /* 假装家长放了 n 个故事和 n 张照片 */
 EXPORT(ui_no_card) void ui_no_card(void) { soon(NULL, 0, 0); kids_ui_transfer(NULL, NULL); }
 EXPORT(ui_status) void ui_status(int battery, int charging, int minute, int signal)

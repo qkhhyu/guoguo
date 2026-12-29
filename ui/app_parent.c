@@ -24,7 +24,7 @@ static const struct { const char *name; art_id_t icon; int page; int16_t angle; 
     {"伙伴", ART_ICON_FRIEND, P_FRIEND, 294}, {"网络", ART_ICON_WIFI, P_NET, 342}, {"内容", ART_ICON_MEDIA, P_MEDIA, 30},
 };
 
-static lv_obj_t *root_, *title, *value, *unit, *arc, *bars[4], *fruit[THEME_COUNT];
+static lv_obj_t *root_, *title, *value, *unit, *arc, *bars[4], *pal[THEME_COUNT];
 static int page, shown;      /* 要去哪一页；画面上现在是哪一页，正在换就是 -1 */
 
 /* ---------- 小工具 ---------- */
@@ -175,14 +175,33 @@ static void choose(lv_event_t *e)
     H->setting(KIDS_SET_THEME, i);
     ui_iris(T->main, rebuild);      /* 重画本页，换成新角色的颜色 */
 }
+static void text_refresh(void)
+{
+    const bool on = S.set[KIDS_SET_TEXT];
+    lv_obj_set_style_bg_color(value, lv_color_hex(on ? T->main : 0xCDB79A), 0);
+    ui_center(unit, on ? 42 : 18, 18, 26, 26);
+}
+static void text_switch(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    H->sfx(KIDS_SFX_TAP);
+    S.set[KIDS_SET_TEXT] = !S.set[KIDS_SET_TEXT];
+    H->setting(KIDS_SET_TEXT, S.set[KIDS_SET_TEXT]);
+    text_refresh();
+}
 static void friend_page(void)
 {
-    text(root_, &font_cn_26, INK, MID, 62, "选小伙伴");
+    text(root_, &font_cn_26, INK, MID, 40, "选小伙伴");
+    lv_obj_t *b = button(MID, 230, 236, 52, PEACH, text_switch, 0);
+    lv_obj_align(text(b, &font_cn_20, INK, MID, 0, "聊天时显示文字"), LV_ALIGN_LEFT_MID, 18, 0);
+    value = ui_dot(b, 196, 26, 60, 36, TRACK);      /* 开关 */
+    unit = ui_dot(value, 18, 18, 26, 26, 0xFFFFFF);
+    text_refresh();
     for (int i = 0; i < THEME_COUNT; i++) {
-        fruit[i] = button(MID + (i - 1) * 113, 172, 106, 106, PEACH, choose, i);
-        lv_obj_set_style_border_color(fruit[i], lv_color_hex(THEMES[i].main), 0);
-        lv_obj_set_style_border_width(fruit[i], i == theme_index() ? 6 : 0, 0);
-        lv_obj_align(ui_img(fruit[i], art(THEMES[i].pick), 0, 0), LV_ALIGN_CENTER, 0, 0);
+        pal[i] = button(MID + (i - 1) * 113, 142, 106, 106, PEACH, choose, i);
+        lv_obj_set_style_border_color(pal[i], lv_color_hex(THEMES[i].main), 0);
+        lv_obj_set_style_border_width(pal[i], i == theme_index() ? 6 : 0, 0);
+        lv_obj_align(ui_img(pal[i], art(THEMES[i].pick), 0, 0), LV_ALIGN_CENTER, 0, 0);
     }
 }
 
@@ -211,7 +230,7 @@ static void net_page(void)
 {
     static lv_font_t name;      /* 别人家的 Wi-Fi 名字什么字都可能有，字库里没有的字向宿主借 */
     name = font_cn_26;
-    name.fallback = H->text_font;
+    name.fallback = font_all();
     bars[0] = ui_ring(root_, MID, 100, 12, 6, 0, 360, TRACK);
     for (int i = 1; i < 4; i++) bars[i] = ui_ring(root_, MID, 100, i * 36, 9, 226, 314, TRACK);
     title = text(root_, &name, INK, MID, 118, "");
@@ -244,7 +263,7 @@ void parent_transfer(const char *address, const char *code)
     lv_obj_clean(root_);
     ui_dot(root_, MID, MID, SCR, SCR, PAPER);
     ui_add_friend_button(root_, back);
-    if (!address) { message(code ? "暂时打不开" : "没有存储卡", code ? "关机再开，试一次" : "关机插好存储卡再试"); return; }
+    if (!address) { message(code ? "暂时打不开" : "没有存储卡", code ? "关机再开试一次" : "关机插好存储卡再试"); return; }
     char url[96];
     lv_snprintf(url, sizeof(url), "http://%s/?k=%s", address, code);
     arc = dial(MID, MID, 350, 8, 112, 68, T->main, false);

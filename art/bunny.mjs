@@ -84,7 +84,7 @@ const button = `${defs}<g transform="translate(66 0) scale(0.43) translate(-180 
 export const bunnyFriend = [
   ['bunny_body', 360, 360, 0, body],
   ['bunny_cap', 168, 64, 1, `${defs}<g transform="translate(-96 -88)">${head}</g>`],      // 盖住耳根的头发，叠在 (96, 88)
-  ['bunny_peek', 300, 200, 1, `${defs}<g transform="translate(-30 -88)">${head}${nose()}</g>`],
+  ['bunny_head', 300, 200, 1, `${defs}<g transform="translate(-30 -88)">${head}${nose()}</g>`],      // 晚上盖着被子睡觉时的头，叠在 (30, 88)
   ['bunny_cheek', 60, 40, 1, `${defs}<ellipse cx="30" cy="20" rx="30" ry="20" fill="url(#bc)"/>`],
   ['bunny_button', 132, 102, 1, button],
   ['bunny_paw', 60, 48, 1, paw(30, 24, 0)],      // 晚上搭在被子边上
