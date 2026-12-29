@@ -16,6 +16,7 @@
 - **烧录前必须问。** 板子的原厂固件已备份在 `backup/`（不进 git，里面有 Wi-Fi 密码），怎么还原见下面。
 - **仓库是公开的。** https://github.com/qkhhyu/guoguo 谁都能看。板子的 MAC 地址、Wi-Fi、孩子说过的话和家人的信息，不写进文件，也不写进提交消息。
 - **提交消息。** 只写一句中文，格式像 `feat(ui): 配网提示不再挡住孩子玩`，不写任何和 Claude 有关的内容。
+- **网页预览里有的，板子上也要有。** 自带的故事、照片、动画写在 `ui/builtin.c`，图在 `art/builtin.mjs`，两边共用。不要在 `sim/` 里加只有预览才有的内容，用户会以为板子坏了。
 
 ## 改界面
 
@@ -24,13 +25,14 @@
 3. `node tools/check.mjs`，像孩子一样自动操作一遍，截图存到 `build/shots/`。
 4. **打开截图看。** 检查通过不等于好看，也不等于孩子看得懂。不满意就回到第 1 步。
 
+手机传内容的网页在 `firmware/web/transfer.html`。改完运行 `node tools/web.mjs`，它开一个假玩具，像家长一样操作一遍，同样要看截图。板子的接口变了，假玩具也要跟着改。
+
 ## 改固件
 
 1. 改 `firmware/board/`。不要直接改 `.deps/xiaozhi`，下次构建会被覆盖；必须动小智代码时，加到 `tools/firmware.mjs` 的 `patch()`。
 2. `node tools/syntax.mjs`，几十秒内只检查我们自己的文件。
 3. `node tools/firmware.mjs`，完整编译但不烧录。第一次约 20 分钟，之后只编改动的部分。电脑内存紧张时会自动减少并行；`JOBS=2` 可以再降。
-4. 改了纯逻辑函数，运行 `python tools/hosttest.py` 在电脑上对照。
-5. `python tools/sdcard.py --sample` 生成一份示例 SD 卡内容。
+4. 改了不碰硬件的函数，运行 `python tools/hosttest.py` 在电脑上对照。
 
 烧录和还原都用 ESP-IDF 自带的 esptool，端口以实际为准：
 
@@ -41,7 +43,10 @@
 
 ## 加一个应用
 
-新建 `ui/app_xxx.c`，定义一个 `app_def_t`，登记到 `core.c` 的 `APPS`，在 `app_home.c` 加一页，在 `guoguo_board.cc` 的 `open_app` 工具里加名字，再给 `tools/check.mjs` 加检查。要念新句子，把文件名加进 `tools/sdcard.py` 的 `ui_phrases()`。
+新建 `ui/app_xxx.c`，定义一个 `app_def_t`，登记到 `core.c` 的 `APPS`，在 `app_home.c` 加一页，在 `guoguo_board.cc` 的 `open_app` 工具里加名字，再给 `tools/check.mjs` 加检查。
+
+要念新句子，直接写在 C 源码里，把新文件名加进 `tools/voice.py` 的 `phrases()`，再运行 `python tools/voice.py` 合成录音。漏了的话 `check.mjs` 会报。
+语音包上限 4 MB，用了 2.18 MB，一分钟约 0.46 MB。
 
 ## 加一个小伙伴
 
@@ -49,8 +54,8 @@
 2. 在 `ui/theme.c` 加一行，`THEME_COUNT` 加一；在 `guoguo_board.cc` 的 `change_friend` 工具和 `sim/page.html` 的 `NAMES` 里加名字。
 3. 家长设置里一排放三个，再多要改 `app_parent.c` 的排法。
 
-能省就省：没有叶子填 `ART_NONE`；不画夜景图就把 `night` 填 `ART_NONE`，程序会用探头那张图拼一个盖着小被子睡觉的夜景。
-图包上限 6 MB，已经用了 5.94 MB，一张整屏图要 0.25 MB，放不下了。要腾地方，先把小草莓和小柿子的夜景图也换成程序拼的，能省 0.5 MB。
+没有叶子填 `ART_NONE`；不画夜景图就把 `night` 填 `ART_NONE`，程序会用探头那张图拼一个盖着小被子睡觉的夜景。
+图包压缩存放，上限 2 MB，用了 0.91 MB，一个新小伙伴约 0.1 MB。
 
 ## 设计规则
 
@@ -66,6 +71,8 @@
 ## 性能规则
 
 - 整屏图用不透明 RGB565。半透明图片尽量小。
+- 图片用 `art(编号)` 取，第一次用到时才解开，放在外部内存里，总共不超过 4 MB。不要把取到的地址留着以后用，它可能已经被换掉了。
+- 控件的指针在换页后就失效。别的任务随时会送来电量、进度之类的消息，用之前先确认画面还是那一页。
 - 界面里不用阴影、模糊、旋转、缩放。要立体感就画进 SVG。
 - LVGL 一帧最多记 32 块变化区域，超过会整屏重绘。很多小东西一起动时分批更新。
 - 状态没变就不要改控件。`check.mjs` 会统计每帧重绘比例，超限就算失败。
