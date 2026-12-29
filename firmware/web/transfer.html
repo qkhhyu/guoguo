@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>给玩具放故事和照片</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light;--sky:#BDE4F6;--paper:#FFF6E6;--peach:#FFE3BD;--line:#F3DDBB;--ink:#3A1D10;--soft:#7A5A42;--main:#D42A3F}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.55 "PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",sans-serif;-webkit-text-size-adjust:100%}
+header{background:var(--sky)}
+.in{max-width:1040px;margin:auto;padding:0 20px}
+header .in{display:flex;align-items:flex-end;gap:14px;padding-top:22px}
+header svg{flex:none;width:96px;height:102px;display:block;margin-bottom:-12px}
+p{text-wrap:pretty}
+h1{font-size:clamp(23px,6.2vw,34px);line-height:1.25;margin:0}
+#state{margin:4px 0 18px;font-size:15px;color:#2C4C5C}
+main.in{display:grid;gap:36px;padding:34px 20px 130px}
+@media(min-width:820px){main.in{grid-template-columns:1fr 1fr;gap:44px 64px}}
+.head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+h2{font-size:22px;margin:0}
+h2 span{font-size:16px;font-weight:400;color:var(--soft);margin-left:6px}
+button,.pick{font:inherit;color:inherit;border:0;border-radius:23px;min-height:46px;padding:8px 18px;background:var(--peach);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-align:center}
+.pick.main,button.main{background:var(--main);color:#fff;font-weight:600}
+.pick input{position:absolute;opacity:0;width:1px;height:1px}
+button:focus-visible,.pick:focus-within,input:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+.empty{margin:0;padding:18px 0;color:var(--soft)}
+ul{list-style:none;margin:0;padding:0}
+.story{border-top:2px solid var(--line)}
+.story:last-child{border-bottom:2px solid var(--line)}
+.row{display:flex;align-items:center;gap:14px;width:100%;padding:10px 0;background:none;border-radius:0;text-align:left;justify-content:flex-start}
+.row b{flex:1;font-weight:600;overflow-wrap:anywhere}
+.row small{color:var(--soft);font-size:14px;white-space:nowrap}
+.disc{flex:none;width:58px;height:58px;border-radius:50%;background:#24316E;object-fit:cover;display:block;overflow:hidden}
+.disc svg{display:block;width:100%;height:100%}
+.more{display:flex;flex-wrap:wrap;gap:8px;padding:2px 0 16px 72px}
+.more button,.more .pick{min-height:44px;padding:6px 15px;font-size:16px}
+.name{display:flex;gap:8px;width:100%}
+input[type=text]{flex:1;font:inherit;color:inherit;background:#fff;border:2px solid var(--line);border-radius:14px;padding:8px 12px;min-height:46px;width:100%}
+#photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:14px}
+#photos button{padding:0;background:none;border-radius:50%;display:block;width:100%;position:relative}
+#photos img{width:100%;aspect-ratio:1;border-radius:50%;display:block;background:var(--peach)}
+#photos button[aria-pressed=true] img{filter:brightness(.45)}
+#photos em{position:absolute;inset:0;display:none;place-items:center;color:#fff;font-style:normal;font-weight:600}
+#photos button[aria-pressed=true] em{display:grid}
+.say{margin:0;font-size:15px;color:var(--soft)}
+#bar{position:fixed;left:0;right:0;bottom:0;background:var(--ink);color:#FFF6E6;padding:14px 0 calc(14px + env(safe-area-inset-bottom))}
+#bar .in{display:flex;align-items:center;gap:14px}
+#bar p{margin:0;flex:1;overflow-wrap:anywhere}
+#bar button{background:#FFF6E6;color:var(--ink)}
+progress{appearance:none;width:100%;height:8px;border:0;border-radius:4px;background:#6B4A38;overflow:hidden;display:block;margin-top:8px}
+progress::-webkit-progress-bar{background:#6B4A38}
+progress::-webkit-progress-value{background:#FFC83D;border-radius:4px}
+progress::-moz-progress-bar{background:#FFC83D}
+#door{max-width:420px;margin:auto;padding:40px 20px}
+#door input{font-size:32px;letter-spacing:.35em;text-align:center;margin:14px 0}
+#door button{width:100%}
+body.over main{outline:4px dashed var(--main);outline-offset:-10px;border-radius:30px}
+@media(hover:none){.drop{display:none}}
+</style>
+</head>
+<body>
+<header><div class="in"><svg viewBox="0 0 96 102" aria-hidden="true"><!--FRIEND--></svg><div><h1>给玩具放故事和照片</h1><p id="state" aria-live="polite">正在找玩具……</p></div></div></header>
+
+<section id="door" hidden>
+<h2>输入屏幕上的口令</h2>
+<p id="why"></p>
+<form><input id="code" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" aria-label="4 位口令"><button class="main">进去</button></form>
+</section>
+
+<main class="in" id="home" hidden>
+<section>
+<div class="head"><h2>故事<span id="n1"></span></h2><label class="pick main">添加故事<input id="add1" type="file" multiple accept="audio/*,.mp3,.m4a,.wav,.aac,.flac,.ogg"></label></div>
+<ul id="stories"></ul>
+<p class="empty" id="none1">还没有放故事。mp3 可以，手机录音也可以：自己讲一个，孩子最爱听。玩具自带的三个会排在后面。</p>
+</section>
+<section>
+<div class="head"><h2>照片<span id="n2"></span></h2><label class="pick main">添加照片<input id="add2" type="file" multiple accept="image/*"></label></div>
+<div id="photos"></div>
+<p class="empty" id="none2">还没有放照片。玩具现在看的是自带的三张画，放了以后就只看自己家的。</p>
+</section>
+<p class="say">故事和照片只存在玩具的存储卡里，不会传到网上。<span class="drop">在电脑上，把文件拖进来也可以。</span><span id="wechat" hidden>微信里选不了文件时，点右上角的三个点，用浏览器打开。</span></p>
+</main>
+
+<div id="bar" role="status" hidden><div class="in"><p><span id="doing"></span><progress id="done" max="1000" value="0"></progress></p><button id="ok">知道了</button></div></div>
+
+<script>
+{
+const $ = (id) => document.getElementById(id), make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const MOON = `<svg viewBox="-34 -34 260 260"><!--MOON--></svg>`, MOST = 200;      // 板子一个文件夹最多认 200 个
+let code = new URLSearchParams(location.search).get('k') || '', data = { stories: [], photos: [], free: 0 }, opened = '', sending = false;
+
+/* ---------- 和玩具说话。接口在 firmware/board/transfer.cc ---------- */
+const url = (path, query) => path + '?' + new URLSearchParams({ ...query, k: code });
+function call(method, path, query, body, progress) {
+  return new Promise((done, fail) => {
+    const x = new XMLHttpRequest();
+    x.open(method, url(path, query));
+    if (progress) x.upload.onprogress = (e) => progress(e.loaded / e.total);
+    x.onload = () => x.status === 200 ? done(x.responseText) : fail(Object.assign(new Error(x.responseText || '玩具没有听懂，再试一次'), { locked: x.status === 403 }));
+    x.onerror = () => fail(Object.assign(new Error('和玩具断开了。看看玩具上是不是还开着“内容”，重新扫一次码。'), { lost: true }));
+    x.send(body);
+  });
+}
+const pictures = new Map();      // 已经取回来的小图
+async function put(path, blob, progress) { await call('PUT', '/api/file', { path }, blob, progress); pictures.delete(path); }
+async function remove(path) { await call('DELETE', '/api/file', { path }); pictures.delete(path); }
+async function rename(path, to) { await call('POST', '/api/rename', { path, to }); if (pictures.has(path)) pictures.set(to, pictures.get(path)); pictures.delete(path); }
+async function look() {
+  data = JSON.parse(await call('GET', '/api/list'));
+  for (const k of ['stories', 'photos']) data[k].sort((a, b) => a.name < b.name ? -1 : 1);
+}
+async function refresh() { await look(); show(); }
+
+/* ---------- 名字 ---------- */
+const MB = (n) => n < 1e6 ? Math.max(1, Math.round(n / 1e3)) + ' KB' : n < 1e9 ? (n / 1e6).toFixed(n < 1e7 ? 1 : 0) + ' MB' : (n / 1e9).toFixed(1) + ' GB';
+const bare = (name) => name.replace(/\.[^.]+$/, ''), ext = (name) => name.slice(bare(name).length);
+const title = (name) => { const s = bare(name), m = s.match(/^(\d+)(?!\d)([ ._、-]*)(?![ ._、-])(.+)$/); return m && (m[2] || m[1][0] === '0') ? m[3] : s; };      // 去掉开头的序号，和 content.cc 的 Title 一致
+const clean = (s) => s.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').replace(/^[ .]+/, '').slice(0, 40).replace(/[ .]+$/, '');
+const number = (n) => String(n).padStart(2, '0');
+const stories = () => data.stories.filter(f => !/\.jpg$/i.test(f.name)), coverOf = (s) => data.stories.find(f => f.name.toLowerCase() === bare(s.name).toLowerCase() + '.jpg');      // 用读卡器放进去的，可能是 .MP3
+const free = (list, base) => { let name = base; for (let n = 2; list.some(f => bare(f.name).toLowerCase() === name.toLowerCase()); n++) name = `${base} ${n}`; return name; };      // 存储卡不分大小写
+
+/* ---------- 画面 ---------- */
+const waiting = [];
+let fetching = false;
+function picture(img, path) {      // 小图一张一张取：玩具一次只能做一件事
+  if (pictures.has(path)) { img.src = pictures.get(path); return; }
+  waiting.push([img, path]);
+  if (!fetching) { fetching = true; setTimeout(fetchAll); }
+}
+async function fetchAll() {
+  for (let next; (next = waiting.shift());) {
+    const [img, path] = next;
+    if (!img.isConnected) continue;      // 画面已经换掉了
+    if (!pictures.has(path)) { const r = await fetch(url('/api/file', { path })).catch(() => null); if (r?.ok) pictures.set(path, URL.createObjectURL(await r.blob())); }
+    if (pictures.has(path)) img.src = pictures.get(path);
+  }
+  fetching = false;
+}
+function show() {
+  $('state').textContent = `已连上，存储卡还能放 ${MB(data.free)}`;
+  const list = stories();
+  $('n1').textContent = list.length ? `${list.length} 个` : '';
+  $('n2').textContent = data.photos.length ? `${data.photos.length} 张` : '';
+  $('none1').hidden = list.length > 0;
+  $('none2').hidden = data.photos.length > 0;
+  $('stories').replaceChildren(...list.map(storyRow));
+  $('photos').replaceChildren(...data.photos.map(photo));
+}
+function storyRow(s, i, list) {
+  const cover = coverOf(s), pic = make(cover ? 'img' : 'span', { className: 'disc' });
+  if (cover) { pic.alt = ''; picture(pic, 'stories/' + cover.name); } else pic.innerHTML = MOON;
+  const li = make('li', { className: 'story' }), row = make('button', { className: 'row' }, pic, make('b', { textContent: title(s.name) }), make('small', { textContent: MB(s.size) }));
+  row.setAttribute('aria-expanded', opened === s.name);
+  row.onclick = () => { opened = opened === s.name ? '' : s.name; show(); };
+  li.append(row);
+  if (opened !== s.name) return li;
+  const pick = make('input', { type: 'file', accept: 'image/*' }), more = make('div', { className: 'more' });
+  pick.onchange = () => { const f = pick.files[0]; if (f) work('换封面', async () => put(`stories/${bare(s.name)}.jpg`, await round(f))); };
+  more.append(make('label', { className: 'pick' }, cover ? '换封面' : '加封面', pick),
+    make('button', { textContent: '改名', onclick: () => editName(more, s) }),
+    make('button', { textContent: '往前', disabled: i === 0, onclick: () => move(i, i - 1) }),
+    make('button', { textContent: '往后', disabled: i === list.length - 1, onclick: () => move(i, i + 1) }),
+    twice('删除', () => work('删除', async () => { await remove('stories/' + s.name); if (cover) await remove('stories/' + cover.name); })));
+  li.append(more);
+  return li;
+}
+function photo(p) {
+  const img = make('img', { alt: '照片 ' + bare(p.name) }), b = make('button', {}, img, make('em', { textContent: '再点删除' }));
+  picture(img, 'photos/' + p.name);
+  b.setAttribute('aria-pressed', false);
+  b.onclick = () => {
+    if (b.getAttribute('aria-pressed') === 'true') { b.disabled = true; work('删除', () => remove('photos/' + p.name)); return; }
+    document.querySelectorAll('#photos [aria-pressed=true]').forEach(o => o.setAttribute('aria-pressed', false));
+    b.setAttribute('aria-pressed', true);
+  };
+  return b;
+}
+function twice(text, act) {      // 要点两下才算数，免得手滑
+  const b = make('button', { textContent: text });
+  b.onclick = () => { if (b.dataset.sure) { b.disabled = true; act(); } else { b.dataset.sure = 1; b.textContent = `确定${text}`; } };
+  return b;
+}
+
+/* ---------- 改名和排顺序。顺序就是文件名开头的号码 ---------- */
+async function give(s, name) {      // 声音和封面一起改
+  const cover = coverOf(s), full = name + ext(s.name);
+  await rename('stories/' + s.name, 'stories/' + full);
+  if (cover) await rename('stories/' + cover.name, `stories/${name}.jpg`);
+  if (opened === s.name) opened = full;
+  await look();
+  return data.stories.find(f => f.name === full);
+}
+function editName(more, s) {
+  const old = title(s.name), input = make('input', { type: 'text', value: old, maxLength: 40 }), save = () => {
+    const name = clean(input.value);
+    if (!name || name === old) show(); else work('改名', () => give(s, free(data.stories, bare(s.name).slice(0, -old.length) + name)));
+  };
+  input.setAttribute('aria-label', '新名字');
+  input.onkeydown = (e) => { if (e.key === 'Enter') save(); };
+  more.replaceChildren(make('div', { className: 'name' }, input, make('button', { className: 'main', textContent: '好', onclick: save })));
+  input.focus();
+  input.select();
+}
+function move(from, to) {
+  const list = stories();
+  list.splice(to, 0, ...list.splice(from, 1));
+  work('排顺序', async () => {
+    const todo = list.map((s, i) => [s, `${number(i + 1)} ${title(s.name)}`]).filter(([s, name]) => bare(s.name) !== name);
+    const later = [];      // 两个同名的故事对调时，新名字正被对方占着，先换个临时的，等对方让开
+    for (const [s, name] of todo) if (free(data.stories, name) === name) await give(s, name); else later.push([await give(s, free(data.stories, name + ' 换')), name]);
+    for (const [s, name] of later) await give(s, name);
+  });
+}
+
+/* ---------- 下面的进度条 ---------- */
+let busy = Promise.resolve();
+function tell(text, value) {      // 不给 value：说完了，等大人点“知道了”
+  $('bar').hidden = !text;
+  $('doing').textContent = text;
+  $('done').hidden = !(value >= 0);
+  $('done').value = value * 1000 || 0;
+  $('ok').hidden = value != null;
+}
+$('ok').onclick = () => tell('');
+function work(name, act) {      // 一件一件来
+  busy = busy.then(async () => {
+    tell(`正在${name}……`, -1);
+    try { await act(); await refresh(); tell(''); } catch (e) { await trouble(e); }
+  });
+}
+async function trouble(e) {
+  tell(e.message);
+  if (e.locked) lock(e.message);
+  else if (!e.lost) await refresh().catch(() => {});
+}
+
+/* ---------- 转换：声音变成 mp3 或 wav，图片变成 360×360 的圆 ---------- */
+function id3(bytes) {      // 去掉 mp3 开头的标签，顺便把里面的封面取出来
+  if (bytes.length < 10 || bytes[0] !== 73 || bytes[1] !== 68 || bytes[2] !== 51) return { body: bytes };
+  const safe = (i) => (bytes[i] & 127) << 21 | (bytes[i + 1] & 127) << 14 | (bytes[i + 2] & 127) << 7 | bytes[i + 3] & 127, plain = (i) => bytes[i] * 2 ** 24 + (bytes[i + 1] << 16 | bytes[i + 2] << 8 | bytes[i + 3]);
+  const end = Math.min(bytes.length, 10 + safe(6) + (bytes[5] & 16 ? 10 : 0)), v = bytes[3];
+  let cover;
+  for (let i = 10; v >= 3 && !cover && i + 10 < end && bytes[i];) {
+    const size = v === 4 ? safe(i + 4) : plain(i + 4), from = i + 10;
+    if (String.fromCharCode(...bytes.subarray(i, i + 4)) === 'APIC') {      // 编码、类型\0、第几种图、说明\0、图片
+      const wide = bytes[from] === 1 || bytes[from] === 2;
+      let at = bytes.indexOf(0, from + 1) + 2;
+      if (wide) while (at < end && (bytes[at] || bytes[at + 1])) at += 2; else at = bytes.indexOf(0, at);
+      cover = new Blob([bytes.slice(at + (wide ? 2 : 1), from + size)]);
+    }
+    i = from + size;
+  }
+  return { body: bytes.subarray(end), cover };
+}
+async function toStory(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let { body, cover } = id3(bytes), sound;
+  body = body.subarray(Math.max(0, body.findIndex(b => b)));      // 有的 mp3 前面还垫着一段 0
+  if (body[0] === 0xff && (body[1] & 0xe6) === 0xe2) return { type: '.mp3', blob: new Blob([body]), cover };      // 是 mp3，原样用
+  for (const rate of [24000, 44100]) try { sound ??= await new OfflineAudioContext(1, 1, rate).decodeAudioData(bytes.slice().buffer); } catch { /* 有的手机不肯用 24000 */ }
+  if (!sound) throw new Error(`“${file.name}”打不开，换成 mp3 再试。`);
+  const n = sound.length, rate = sound.sampleRate, out = new DataView(new ArrayBuffer(44 + n * 2)), text = (at, s) => [...s].forEach((c, i) => out.setUint8(at + i, c.charCodeAt(0)));
+  text(0, 'RIFF'); out.setUint32(4, 36 + n * 2, true); text(8, 'WAVEfmt '); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+  out.setUint32(24, rate, true); out.setUint32(28, rate * 2, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true); text(36, 'data'); out.setUint32(40, n * 2, true);
+  const parts = Array.from({ length: sound.numberOfChannels }, (_, c) => sound.getChannelData(c));
+  for (let i = 0; i < n; i++) { let v = 0; for (const p of parts) v += p[i]; out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v / parts.length)) * 32767, true); }
+  return { type: '.wav', blob: new Blob([out]), cover };
+}
+async function round(file) {
+  const img = new Image(), link = URL.createObjectURL(file);
+  img.src = link;
+  try { await img.decode(); } catch { throw new Error(`“${file.name || '封面'}”打不开，换成 jpg 再试。`); }
+  const S = 360, k = Math.max(S / img.naturalWidth, S / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k, cv = make('canvas', { width: S, height: S }), g = cv.getContext('2d');
+  g.fillRect(0, 0, S, S);
+  g.arc(S / 2, S / 2, S / 2, 0, 7); g.clip();
+  g.fillStyle = '#fff'; g.fillRect(0, 0, S, S);
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(img, (S - w) / 2, (S - h) * 0.42, w, h);      // 人脸通常偏上
+  URL.revokeObjectURL(link);
+  return new Promise(r => cv.toBlob(r, 'image/jpeg', 0.86));
+}
+
+/* ---------- 添加 ---------- */
+const kind = (f) => /^video\//.test(f.type) || /\.(mp4|mov|mkv|avi)$/i.test(f.name) ? 'video' : /^audio\//.test(f.type) || /\.(mp3|m4a|wav|aac|flac|ogg|amr)$/i.test(f.name) ? 'sound' : /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic)$/i.test(f.name) ? 'image' : '';
+async function addStory(f, step) {
+  const list = stories();
+  if (list.length >= MOST) throw new Error(`故事满 ${MOST} 个了，先删掉一些。`);
+  const { type, blob, cover } = await toStory(f);
+  if (blob.size + 2e6 > data.free) throw new Error('存储卡满了，先删掉一些。');
+  const last = Math.max(0, ...list.map(s => parseInt(s.name) || 0)), name = free(data.stories, `${number(last + 1)} ${clean(title(f.name)) || '故事'}`);
+  await put(`stories/${name}${type}`, blob, step);
+  const pic = cover && await round(cover).catch(() => null);      // 自带的封面坏了就算了
+  if (pic) await put(`stories/${name}.jpg`, pic);
+}
+async function addPhoto(f, step) {
+  if (data.photos.length >= MOST) throw new Error(`照片满 ${MOST} 张了，先删掉一些。`);
+  const d = new Date(f.lastModified || Date.now()), when = [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()].map(number).join('');
+  await put(`photos/${free(data.photos, when)}.jpg`, await round(f), step);
+}
+function add(files) {
+  const all = files.filter(f => ['sound', 'image'].includes(kind(f))), failed = files.some(f => kind(f) === 'video') ? ['视频现在还放不了。'] : [];
+  if (!all.length) { tell(failed[0] || '这里面没有故事，也没有照片。'); return; }
+  busy = busy.then(async () => {
+    let good = 0;
+    sending = true;
+    for (const [i, f] of all.entries()) {
+      const step = (p) => tell(`正在放 ${i + 1}/${all.length}：${f.name}`, (i + p) / all.length);
+      step(0);
+      try { await (kind(f) === 'sound' ? addStory : addPhoto)(f, step); good++; await refresh(); }
+      catch (e) { failed.push(e.message); if (e.locked) lock(e.message); if (e.lost || e.locked) break; }
+    }
+    sending = false;
+    tell([good ? `放好了 ${good} 个。${failed.length ? '' : '在玩具上点小伙伴回到桌面，就能看到。'}` : '', ...new Set(failed)].join(''));
+  });
+}
+for (const id of ['add1', 'add2']) $(id).onchange = (e) => { add([...e.target.files]); e.target.value = ''; };
+const over = (e, on) => { e.preventDefault(); document.body.classList.toggle('over', on && !$('home').hidden); };
+addEventListener('dragover', (e) => over(e, true));
+addEventListener('dragleave', (e) => { if (!e.relatedTarget) over(e, false); });
+addEventListener('drop', (e) => { over(e, false); if (!$('home').hidden) add([...e.dataTransfer.files]); });
+addEventListener('beforeunload', (e) => { if (sending) e.preventDefault(); });
+
+/* ---------- 进门 ---------- */
+function lock(why) {
+  $('home').hidden = true;
+  $('door').hidden = false;
+  $('state').textContent = '找到玩具了';
+  $('why').textContent = (why ? why + '。' : '') + '玩具打开“内容”那一页，右边写着 4 位数字。';
+}
+async function enter() {
+  if (!/^\d{4}$/.test(code)) { lock(code && '口令是 4 位数字'); return; }
+  try {
+    await refresh();
+    $('door').hidden = true;
+    $('home').hidden = false;
+  } catch (e) { if (e.locked) lock(e.message); else $('state').textContent = e.message; }
+}
+$('door').querySelector('form').onsubmit = (e) => { e.preventDefault(); tell(''); code = $('code').value.trim(); enter(); };
+$('wechat').hidden = !/MicroMessenger/i.test(navigator.userAgent);
+enter();
+}
+</script>
+</body>
+</html>

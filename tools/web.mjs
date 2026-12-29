@@ -1,0 +1,218 @@
+// 手机传内容用的网页 firmware/web/transfer.html
+//   node tools/web.mjs           开一个假玩具，用静音的浏览器像家长一样操作一遍，截图存到 build/shots/
+//   node tools/web.mjs --pack    只打包：放进小草莓和月亮的画，压缩成 build/web/transfer_page.h，编译进固件
+//   node tools/web.mjs --serve   只开假玩具，自己用浏览器看
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
+import { UI_ART } from '../art/ui_art.mjs';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..'), at = (...p) => join(root, ...p), wait = (ms) => new Promise(r => setTimeout(r, ms));
+const art = (name) => UI_ART.find(a => a[0] === name)[4].replace(/\s*\n\s*/g, '');
+const page = () => readFileSync(at('firmware/web/transfer.html'), 'utf8').replace('<!--FRIEND-->', () => art('strawberry_pick')).replace('<!--MOON-->', () => art('moon_disc'));
+mkdirSync(at('build/web'), { recursive: true });
+
+if (process.argv.includes('--pack')) {
+  const gz = gzipSync(page(), { level: 9 }), file = at('build/web/transfer_page.h');
+  const text = `// 由 tools/web.mjs 生成，不要手改\n#pragma once\n#include <cstdint>\nstatic const uint8_t kTransferPage[] = {${[...gz].join(',')}};\n`;
+  if (!existsSync(file) || readFileSync(file, 'utf8') !== text) writeFileSync(file, text);
+  console.log(`传内容的网页 ${(gz.length / 1024).toFixed(1)} KB`);
+  process.exit(0);
+}
+
+// ---------- 假玩具：接口和 firmware/board/transfer.cc 一样，文件放在内存里 ----------
+function toy(port = 0) {
+  const card = new Map(), t = { card, code: '4071', free: 29.8e9, slow: 0, hits: [] };
+  const allowed = (p) => /^(stories\/[^\\/:*?"<>|\0-\x1f]+\.(mp3|wav|jpg)|photos\/[^\\/:*?"<>|\0-\x1f]+\.jpe?g)$/i.test(p) && !/\/[. ]/.test(p) && Buffer.byteLength(p) <= 200;
+  const isImage = (p) => /\.jpe?g$/i.test(p), find = (p) => [...card.keys()].find(k => k.toLowerCase() === p.toLowerCase());      // 存储卡不分大小写
+  t.server = createServer(async (req, res) => {
+    const u = new URL(req.url, 'http://toy'), q = (k) => u.searchParams.get(k) ?? '', path = q('path'), parts = [];
+    const end = (status, body, type = 'text/plain; charset=utf-8') => { res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' }); res.end(body); };
+    t.hits.push(req.method + ' ' + u.pathname);
+    for await (const c of req) { parts.push(c); if (t.slow) await wait(t.slow); }
+    const body = Buffer.concat(parts);
+    if (u.pathname === '/') return end(200, page(), 'text/html; charset=utf-8');
+    if (!u.pathname.startsWith('/api/')) return end(404, 'Nothing matches the given URI');
+    if (q('k') !== t.code) return end(403, '口令不对');
+    const list = (dir) => [...card].filter(([k]) => k.startsWith(dir + '/')).map(([k, v]) => ({ name: k.slice(dir.length + 1), size: v.length }));
+    if (u.pathname === '/api/list') return end(200, JSON.stringify({ total: 31.9e9, free: t.free, stories: list('stories'), photos: list('photos') }), 'application/json');
+    if (u.pathname === '/api/rename') {
+      if (!allowed(path) || !allowed(q('to'))) return end(400, '名字不行，换一个试试');
+      if (find(q('to'))) return end(409, '已经有同名的了');
+      if (!find(path)) return end(404, '没有这个文件');
+      card.set(q('to'), card.get(find(path))); card.delete(find(path));
+      return end(200, 'ok');
+    }
+    if (req.method === 'PUT') {
+      if (!allowed(path) || !body.length) return end(400, '文件名不行，换一个试试');
+      if (isImage(path) && body.length > 400 * 1024) return end(413, '图片太大了');
+      if (find(path)) card.delete(find(path));
+      card.set(path, body);
+      return end(200, 'ok');
+    }
+    if (!allowed(path) || !find(path)) return end(404, '没有这个文件');
+    if (req.method === 'DELETE') { card.delete(find(path)); return end(200, 'ok'); }
+    end(200, card.get(find(path)), isImage(path) ? 'image/jpeg' : 'audio/mpeg');
+  });
+  return new Promise(r => t.server.listen(port, '127.0.0.1', () => { t.url = `http://127.0.0.1:${t.server.address().port}/`; r(t); }));
+}
+if (process.argv.includes('--serve')) { const t = await toy(8018); console.log(`${t.url}?k=${t.code}`); await new Promise(() => {}); }
+
+// ---------- 浏览器 ----------
+const EDGE = process.env.GUOGUO_BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+async function browser() {
+  const home = mkdtempSync(join(tmpdir(), 'guoguo-')), proc = spawn(EDGE, ['--headless=new', '--mute-audio', '--no-first-run', '--remote-debugging-port=0', '--user-data-dir=' + home, 'about:blank'], { stdio: 'ignore' });
+  const port = join(home, 'DevToolsActivePort');
+  for (let i = 0; i < 100 && !existsSync(port); i++) await wait(100);
+  const tab = (await (await fetch(`http://127.0.0.1:${readFileSync(port, 'utf8').split('\n')[0]}/json`)).json()).find(t => t.type === 'page');
+  const ws = new WebSocket(tab.webSocketDebuggerUrl), calls = new Map(), b = { errors: [] };
+  await new Promise(r => { ws.onopen = r; });
+  let id = 0;
+  ws.onmessage = (m) => {
+    const d = JSON.parse(m.data);
+    if (d.id) { calls.get(d.id)(d); calls.delete(d.id); }
+    else if (d.method === 'Runtime.exceptionThrown') b.errors.push(d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text);
+  };
+  b.send = (method, params = {}) => new Promise((ok, no) => { calls.set(++id, d => d.error ? no(new Error(method + ' ' + d.error.message)) : ok(d.result)); ws.send(JSON.stringify({ id, method, params })); });
+  b.js = async (expression) => { const r = await b.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value; };
+  b.until = async (expression, ms = 8000) => { for (const t0 = Date.now(); Date.now() - t0 < ms; await wait(40)) if (await b.js(expression)) return true; return false; };
+  b.size = async (width, height, mobile) => { await b.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1.5, mobile }); await b.send('Emulation.setTouchEmulationEnabled', { enabled: mobile }); };
+  b.open = async (url) => { await b.send('Page.navigate', { url }); await wait(150); await b.until('document.readyState === "complete"'); };
+  b.shot = async () => (await b.send('Page.captureScreenshot', { format: 'png' })).data;
+  b.files = async (selector, files) => { const { result } = await b.send('Runtime.evaluate', { expression: `document.querySelector(${JSON.stringify(selector)})` }); await b.send('DOM.setFileInputFiles', { files, objectId: result.objectId }); };
+  b.close = async () => { await b.send('Browser.close').catch(() => {}); await wait(500); proc.kill(); await wait(300); try { rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* 浏览器还没放开文件，系统会自己清理 */ } };
+  await Promise.all(['Runtime.enable', 'Page.enable', 'DOM.enable'].map(m => b.send(m)));
+  return b;
+}
+
+// ---------- 像家长一样操作一遍 ----------
+let bad = 0;
+const ok = (name, pass, info = '') => { if (!pass) bad++; console.log(`${pass ? '通过' : '失败'}  ${name}${info ? '  ' + info : ''}`); };
+const t = await toy(), b = await browser(), shots = [], names = () => [...t.card.keys()].sort();
+const snap = async () => shots.push(await b.shot());
+const click = (text, root = 'document') => b.js(`[...${root}.querySelectorAll('button')].find(b => b.offsetParent && b.textContent === ${JSON.stringify(text)}).click()`);
+const settled = () => b.until(`document.getElementById('bar').hidden || !document.getElementById('ok').hidden`);
+const bar = () => b.js(`document.getElementById('bar').hidden ? '' : document.getElementById('doing').textContent`);
+const rows = () => b.js(`[...document.querySelectorAll('.story b')].map(b => b.textContent).join('|')`);
+// 存储卡上一张图里几个点的颜色
+const colors = (path, points) => b.js(`fetch('/api/file?k=${t.code}&path=' + encodeURIComponent(${JSON.stringify(path)})).then(r => r.blob()).then(createImageBitmap).then(i => { const c = new OffscreenCanvas(i.width, i.height).getContext('2d'); c.drawImage(i, 0, 0); return ${JSON.stringify(points)}.map(([x, y]) => [...c.getImageData(x, y, 1, 1).data.slice(0, 3)]).concat([[i.width, i.height]]); })`);
+const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 40);
+try {
+  const dir = at('build/web/samples'), file = (name, data) => { writeFileSync(join(dir, name), data); return join(dir, name); };
+  rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
+  await b.size(390, 844, true);
+
+  // 口令
+  await b.open(t.url);
+  ok('没有口令时，先请大人输入', await b.js(`!document.getElementById('door').hidden && document.getElementById('home').hidden`));
+  await snap();
+  const enter = (code) => b.js(`document.getElementById('code').value = '${code}'; document.querySelector('#door button').click()`);
+  ok('手机上不提拖文件', await b.js(`matchMedia('(hover: none)').matches`));
+  await enter('1234');
+  ok('口令不对会说', await b.until(`document.getElementById('why').textContent.includes('口令不对')`));
+  await enter(t.code);
+  ok('口令对了就进去，空的地方告诉大人能放什么', await b.until(`!document.getElementById('home').hidden && !document.getElementById('none1').hidden && !document.getElementById('none2').hidden`));
+  await snap();
+
+  // 准备几个文件：带封面的 mp3、立体声 wav、横着存的手机照片
+  const jpeg = (w, h, paint) => b.js(`(() => { const c = document.createElement('canvas'); c.width = ${w}; c.height = ${h}; const g = c.getContext('2d'); ${paint}; return c.toDataURL('image/jpeg', 0.9).split(',')[1]; })()`).then(s => Buffer.from(s, 'base64'));
+  const cover = await jpeg(500, 500, `g.fillStyle = '#2E8B57'; g.fillRect(0, 0, 500, 500)`);
+  const frame = (id, data) => { const h = Buffer.alloc(10); h.write(id); h.writeUInt32BE(data.length, 4); return Buffer.concat([h, data]); };
+  const tags = Buffer.concat([frame('TIT2', Buffer.from('\x03睡前故事')), frame('APIC', Buffer.concat([Buffer.from('\x01image/jpeg\0\x03'), Buffer.from('\ufeff封面\0', 'utf16le'), cover])), Buffer.alloc(200)]);
+  const id3 = Buffer.concat([Buffer.from('ID3\x03\0\0'), Buffer.from([21, 14, 7, 0].map(s => tags.length >> s & 127)), tags]), sound = Buffer.concat([Buffer.alloc(33), Buffer.from('fffb9064', 'hex'), Buffer.alloc(300000, 85)]);
+  const pcm = Buffer.alloc(44100 * 4), head = Buffer.from('RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x02\0\0\0\0\0\0\0\0\0\x04\0\x10\0data\0\0\0\0', 'latin1');      // 一秒，左声道有声、右声道没有
+  for (let i = 0; i < 44100; i++) pcm.writeInt16LE(Math.round(20000 * Math.sin(i * 440 * 2 * Math.PI / 44100)), i * 4);
+  head.writeUInt32LE(36 + pcm.length, 4); head.writeUInt32LE(44100, 24); head.writeUInt32LE(176400, 28); head.writeUInt32LE(pcm.length, 40);
+  const photo = await jpeg(1600, 1200, `g.fillStyle = '#D02020'; g.fillRect(0, 0, 800, 1200); g.fillStyle = '#2040C0'; g.fillRect(800, 0, 800, 1200)`);
+  const sideways = Buffer.concat([photo.subarray(0, 2), Buffer.from('ffe1002245786966000049492a00080000000100120103000100000006000000' + '00000000', 'hex'), photo.subarray(2)]);
+  const art2 = (n) => readFileSync(at('build/art', n + '.png')), sample = { mp3: file('03-睡前故事.mp3', Buffer.concat([id3, sound])), wav: file('外婆: 讲的故事.wav'.replace(':', ''), Buffer.concat([head, pcm])), photo: file('横着存的.jpg', sideways), art: ['photo_0', 'photo_1', 'photo_2'].map(n => file(n + '.png', art2(n))) };
+
+  // 故事
+  t.slow = 60;
+  await b.files('#add1', [sample.mp3, sample.wav]);
+  await b.until(`document.getElementById('done').value > 100`); await snap(); t.slow = 0;
+  await b.until(`document.getElementById('doing').textContent.startsWith('放好了')`);
+  const mp3 = t.card.get('stories/01 睡前故事.mp3'), wav = t.card.get('stories/02 外婆 讲的故事.wav');
+  ok('mp3 去掉标签，声音一个字节不变，封面单独存', mp3?.equals(sound.subarray(33)) && t.card.has('stories/01 睡前故事.jpg'), names().join('、'));
+  ok('别的声音转成 24 kHz 单声道 wav', wav?.readUInt32LE(24) === 24000 && wav.readUInt16LE(22) === 1 && Math.abs(wav.length - 48044) < 100 && Math.abs(Math.max(...new Int16Array(wav.buffer.slice(wav.byteOffset + 44, wav.byteOffset + 20044))) - 10000) < 800, `${wav?.length} 字节`);
+  const c1 = await colors('stories/01 睡前故事.jpg', [[180, 180], [2, 2]]);
+  ok('封面裁成 360×360 的圆，圆外是黑的', near(c1[0], [46, 139, 87]) && near(c1[1], [0, 0, 0]) && c1[2].join() === '360,360');
+  await click('知道了');
+
+  // 照片
+  await b.files('#add2', [sample.photo, ...sample.art]); await settled();
+  const shotsOnCard = names().filter(n => n.startsWith('photos/')), jpg = t.card.get(shotsOnCard[0]);
+  let turned = false;
+  for (const n of shotsOnCard) { const c = await colors(n, [[180, 60], [180, 300]]); turned ||= near(c[0], [208, 32, 32]) && near(c[1], [32, 64, 192]); }
+  ok('四张照片都放进去了，横着存的会自动转正', shotsOnCard.length === 4 && turned, await bar());
+  ok('照片是板子能解的普通 JPEG，不超过 400 KB', shotsOnCard.every(n => { const j = t.card.get(n); return j.includes(Buffer.from('ffc0', 'hex')) && !j.includes(Buffer.from('ffc2', 'hex')) && j.length < 400 * 1024; }), `${(jpg.length / 1024).toFixed(0)} KB`);
+  await click('知道了');
+  await b.until(`[...document.querySelectorAll('#photos img, .story img')].every(i => i.naturalWidth === 360)`);
+  await b.js(`document.querySelector('.story .row').click(); document.querySelector('#photos button').click()`); await wait(150); await snap();
+  ok('小图都显示出来', await b.js(`[...document.querySelectorAll('#photos img, .story img')].length === 5 && [...document.querySelectorAll('#photos img, .story img')].every(i => i.naturalWidth === 360)`));
+  ok('照片点一下只是选中', names().filter(n => n.startsWith('photos/')).length === 4);
+  await b.js(`document.querySelector('#photos [aria-pressed=true]').click()`); await wait(60); await settled();
+  ok('再点一下才删掉', names().filter(n => n.startsWith('photos/')).length === 3 && await bar() === '');
+
+  // 改名、排顺序、删除：封面跟着走
+  await click('改名'); await b.js(`document.querySelector('.name input').value = ' 月亮/上的*兔子. '`); await snap(); await click('好', `document.querySelector('.name')`); await wait(60); await settled();
+  ok('改名，封面一起改，不能用的符号去掉', names().slice(-3).join('|') === 'stories/01 月亮 上的 兔子.jpg|stories/01 月亮 上的 兔子.mp3|stories/02 外婆 讲的故事.wav', names().join('、'));
+  await click('往后'); await wait(60); await settled();
+  ok('往后挪，封面跟着走，还停在它上面', await rows() === '外婆 讲的故事|月亮 上的 兔子' && t.card.has('stories/02 月亮 上的 兔子.jpg') && t.card.get('stories/02 月亮 上的 兔子.mp3').equals(mp3) && await b.js(`document.querySelector('.story:last-child .more') !== null`), names().join('、'));
+  await b.files('#add1', [sample.mp3, sample.mp3]); await wait(60); await settled();
+  ok('同名的故事不会互相盖掉', await rows() === '外婆 讲的故事|月亮 上的 兔子|睡前故事|睡前故事', await rows());
+  await click('知道了'); await b.js(`document.querySelectorAll('.story .row')[3].click()`); await click('往前'); await wait(60); await settled();
+  ok('同名的也能对调', await rows() === '外婆 讲的故事|月亮 上的 兔子|睡前故事|睡前故事' && names().filter(n => n.includes('睡前')).join('|') === 'stories/03 睡前故事.jpg|stories/03 睡前故事.mp3|stories/04 睡前故事.jpg|stories/04 睡前故事.mp3', names().join('、'));
+  await click('删除'); const before = t.card.size; await wait(80);
+  ok('删除要点两下', t.card.size === before);
+  await click('确定删除'); await wait(60); await settled();
+  ok('删掉故事，封面也删掉', t.card.size === before - 2 && await rows() === '外婆 讲的故事|月亮 上的 兔子|睡前故事', names().join('、'));
+
+  // 用读卡器直接放进去的
+  t.card.set('stories/3只小熊.MP3', sound); t.card.set('stories/3只小熊.JPG', t.card.get(names().find(n => n.endsWith('睡前故事.jpg'))));
+  await b.open(`${t.url}?k=${t.code}`); await b.until(`document.querySelectorAll('.story img').length === 3 && [...document.querySelectorAll('.story img')].every(i => i.naturalWidth === 360)`);
+  ok('读卡器放进去的也看得到，名字里的数字不当序号', await rows() === '外婆 讲的故事|月亮 上的 兔子|睡前故事|3只小熊', await rows());
+  await b.js(`document.querySelectorAll('.story .row')[3].click()`); await click('往前'); await wait(60); await settled();
+  ok('它们也能排顺序', await rows() === '外婆 讲的故事|月亮 上的 兔子|3只小熊|睡前故事' && t.card.has('stories/03 3只小熊.MP3') && t.card.has('stories/03 3只小熊.jpg'), names().join('、'));
+  await click('删除'); await click('确定删除'); await wait(60); await settled();
+
+  // 出错时
+  await b.files('#add1', [file('坏的.m4a', Buffer.alloc(5000, 7)), file('录像.mp4', Buffer.alloc(100))]); await wait(60); await settled();
+  ok('打不开的声音和视频，说清楚是哪个', (await bar()).includes('坏的.m4a') && (await bar()).includes('视频现在还放不了'), await bar());
+  t.free = 1.5e6; await b.js(`document.getElementById('ok').click()`); await b.files('#add1', [sample.wav]); await wait(60); await settled();      // 上一次刷新时还以为有空间
+  await b.files('#add1', [sample.wav]); await wait(60); await settled();
+  ok('存储卡满了会说', (await bar()).includes('存储卡满了'), await bar());
+  t.free = 29.8e9; t.code = '5555'; await b.files('#add2', [sample.art[0]]); await wait(60); await settled();
+  ok('玩具换了口令，请大人重新输入', await b.js(`!document.getElementById('door').hidden && document.getElementById('home').hidden`), await bar());
+  await enter('5555'); await b.until(`!document.getElementById('home').hidden`);
+
+  // 电脑上：拖进来
+  await b.size(1280, 800, false); await b.open(`${t.url}?k=5555`); await b.until(`document.querySelectorAll('#photos img').length === 3 && [...document.querySelectorAll('#photos img, .story img')].every(i => i.naturalWidth === 360)`);
+  await b.js(`(async () => { const d = new DataTransfer(); d.items.add(new File([await (await fetch('/api/file?k=5555&path=' + encodeURIComponent('stories/02 月亮 上的 兔子.jpg'))).blob()], '拖进来的.png', { type: 'image/png' })); dispatchEvent(new DragEvent('drop', { dataTransfer: d, cancelable: true })); })()`); await wait(100); await settled();
+  ok('在电脑上拖进来也能放', names().filter(n => n.startsWith('photos/')).length === 4, await bar());
+  await b.js(`document.querySelectorAll('.story .row')[1].click()`); await wait(150);
+  const desk = await b.shot();
+  ok('电脑上不会左右晃', await b.js(`document.documentElement.scrollWidth <= innerWidth`));
+  for (const w of [360, 320]) {
+    await b.size(w, 640, true); await wait(150);
+    ok(`${w} 像素宽的手机上不会左右晃，按钮都够大`, await b.js(`document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('button, .pick')].filter(e => e.offsetParent).every(e => e.offsetHeight >= 44 && e.offsetWidth >= 44)`));
+  }
+  t.server.closeAllConnections(); await new Promise(r => t.server.close(r));
+  await b.files('#add2', [sample.art[0]]); await wait(60); await settled();
+  ok('玩具关掉了，请大人回去看看', (await bar()).includes('断开了'), await bar());
+  ok('网页没有报错', b.errors.length === 0, b.errors.join('；'));
+
+  // 几张手机截图拼成一张
+  mkdirSync(at('build/shots'), { recursive: true });
+  writeFileSync(at('build/shots/6-transfer-pc.png'), Buffer.from(desk, 'base64'));
+  await b.send('Emulation.setDeviceMetricsOverride', { width: 16 + 406 * shots.length, height: 876, deviceScaleFactor: 1, mobile: false });
+  await b.open('about:blank');
+  await b.js(`document.body.style = 'margin:16px;display:flex;gap:16px;background:#999'; Promise.all(${JSON.stringify(shots)}.map(s => { const i = new Image(390, 844); i.src = 'data:image/png;base64,' + s; document.body.append(i); return i.decode(); }))`);
+  writeFileSync(at('build/shots/6-transfer-phone.png'), Buffer.from(await b.shot(), 'base64'));
+} finally { await b.close(); t.server.close(); }
+console.log(bad ? `\n${bad} 项没通过` : '\n全部通过。截图是 build/shots/6-transfer-*.png，改完网页一定要打开看。');
+process.exit(bad ? 1 : 0);
