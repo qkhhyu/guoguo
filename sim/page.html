@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>果果圆屏原型</title>
-<meta name="claude:search" content="一个给幼儿用的圆屏 AI 玩具界面原型，可以直接点和滑。屏幕是一颗戴着兔耳朵、会说话的小草莓，也能换成小柿子。左右滑动会变成月亮、皮球、镜头和小剧场，分别打开故事、戳泡泡帮小兔子找胡萝卜的游戏、相册和动画。旁边的按钮可以代替孩子说话。画面是蓝天下的藤蔓上挂着一台圆形设备。">
+<meta name="claude:search" content="一个给幼儿用的圆屏 AI 玩具界面原型，可以直接点和滑。屏幕是一颗戴着兔耳朵、会说话的小草莓，也能换成小柿子或小兔子。左右滑动会变成月亮、一篮胡萝卜、皮球、镜头和小剧场，分别打开故事、拔萝卜、戳泡泡、相册和动画。旁边的按钮可以代替孩子说话。画面是蓝天下的藤蔓上挂着一台圆形设备。">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chiron+GoRound+TC:wght@500;800&display=swap">
 <style>
@@ -32,7 +32,7 @@ button[aria-pressed=true]{background:var(--ink);color:var(--sky)}
 button:focus-visible,canvas:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
 #cap{min-height:3.2em;margin:0;font-size:18px;line-height:1.6}
 small{display:block;font-size:14px;margin-top:22px;max-width:36em}
-@media(max-width:820px){main{grid-template-columns:minmax(0,1fr);padding-bottom:40px;align-content:start}.stage{padding-top:104px}.cord{bottom:calc(100% - 126px)}.panel{padding-top:34px}}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr);padding-bottom:40px;align-content:start}.stage{padding-top:104px}.cord{bottom:calc(100% - 126px)}.panel{padding-top:34px}.cloud{display:none}}
 </style>
 </head>
 <body>
@@ -47,7 +47,7 @@ small{display:block;font-size:14px;margin-top:22px;max-width:36em}
 <div class="row talk" id="talk"></div>
 <h2>大人可以试试</h2>
 <div class="row"><button id="fruit">换成小柿子</button><button id="bed" aria-pressed="false">到睡觉时间了</button><button id="done" aria-pressed="false">今天玩够了</button><button id="net" aria-pressed="false">断网</button><button id="mute" aria-pressed="false">打开声音</button></div>
-<small>按住它头顶的叶子 1.5 秒，可以进入家长设置。画面由准备上板的同一份代码绘制；故事、照片和动画是示例，默认没有声音，打开后由浏览器朗读；对话是预设的，没有接 AI。</small>
+<small>按住它头顶 1.5 秒，可以进入家长设置。画面由准备上板的同一份代码绘制；故事、照片和动画是示例，默认没有声音，打开后由浏览器朗读；对话是预设的，没有接 AI。</small>
 </section>
 </main>
 <script>
@@ -55,18 +55,19 @@ small{display:block;font-size:14px;margin-top:22px;max-width:36em}
 const WASM='/*WASM*/',ART='/*ART*/';
 const $=id=>document.getElementById(id),cv=$('screen'),cap=$('cap'),wait=ms=>new Promise(r=>setTimeout(r,ms));
 
-// 藤蔓：草莓或柿子
+// 藤蔓：草莓、柿子，或者小兔子爱吃的胡萝卜
 function tree(k){
   const leaf=(x,y,r,s,c)=>`<path transform="translate(${x} ${y}) rotate(${r}) scale(${s})" d="M0 0C14-26 52-30 78 0C52 30 14 26 0 0Z" fill="var(--${c})"/>`;
   const fruit=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})"><path d="M0-46V-20" stroke="var(--wood)" stroke-width="7"/><ellipse rx="40" ry="35" cy="12" fill="#F5822A"/><path d="M0 47A40 35 0 0 0 39 4C30 32 6 42-28 37Q-14 47 0 47Z" fill="#DB611B"/><path d="M0-24C-24-28-40-14-44 0C-26 6-12 0 0-8C12 0 26 6 44 0C40-14 24-28 0-24Z" fill="var(--leaf)"/></g>`;
   const seed=(x,y)=>`<ellipse cx="${x}" cy="${y}" rx="3" ry="4.5" fill="#FFE08A"/>`;
   const berry=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})"><path d="M0-52V-24" stroke="#4C8A39" stroke-width="6"/><path d="M0 52C-26 40-48 10-44-10C-40-28-16-32 0-26C16-32 40-28 44-10C48 10 26 40 0 52Z" fill="#F0414F"/><path d="M0 52C26 40 48 10 44-10C42-18 38-22 33-25C38 6 16 32-14 42Q-6 49 0 52Z" fill="#C31B38" opacity=".6"/>${seed(-22,-4)}${seed(0,2)}${seed(22,-4)}${seed(-12,20)}${seed(12,20)}${seed(0,36)}<path d="M0-30C-14-38-32-34-42-22C-28-20-22-20-14-22C-12-14-6-10 0-6C6-10 12-14 14-22C22-20 28-20 42-22C32-34 14-38 0-30Z" fill="#5FA544"/></g>`;
   const flower=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})">${[0,72,144,216,288].map(a=>`<ellipse cy="-13" rx="10" ry="12.5" transform="rotate(${a})" fill="#fff"/>`).join('')}<circle r="8" fill="#FFC83D"/></g>`;
-  const pic=k?fruit:berry;$('tree').style.setProperty('--wood',k?'':'light-dark(#4C8A39,#2F5A3C)');$('tree').style.setProperty('--leaf2',k?'':'light-dark(#7DB85A,#46705A)');
-  const cloud=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})" fill="var(--cloud)"><circle r="22"/><circle cx="30" cy="-14" r="30"/><circle cx="66" cy="-2" r="25"/><rect x="-22" y="-2" width="112" height="25" rx="12"/></g>`;
+  const root=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})"><path d="M0-52V-24" stroke="#4C8A39" stroke-width="6"/><path d="M-24-12C-30 12-14 44 0 56C14 44 30 12 24-12C14-26-14-26-24-12Z" fill="#FF8B2C"/><path d="M24-12C30 12 14 44 0 56L-4 51C8 38 18 8 12-22Q20-19 24-12Z" fill="#E9671B"/><path d="M-23 6Q-14 12-5 9M-15 26Q-9 29-3 27M22 16Q16 20 10 18" fill="none" stroke="#D9590F" stroke-width="4" stroke-linecap="round"/><path d="M-3-20C-26-28-32-44-26-54C-12-50 0-38 0-20Z" fill="#3F7F32"/><path d="M3-20C26-28 32-44 26-54C12-50 0-38 0-20Z" fill="#5FA544"/><path d="M0-16C-13-34-10-52 0-60C10-52 13-34 0-16Z" fill="#8CC95C"/></g>`;
+  const pic=[berry,fruit,root][k],vine=k!==1;$('tree').style.setProperty('--wood',vine?'light-dark(#4C8A39,#2F5A3C)':'');$('tree').style.setProperty('--leaf2',vine?'light-dark(#7DB85A,#46705A)':'');
+  const cloud=(x,y,s)=>`<g class="cloud" transform="translate(${x} ${y}) scale(${s})" fill="var(--cloud)"><circle r="22"/><circle cx="30" cy="-14" r="30"/><circle cx="66" cy="-2" r="25"/><rect x="-22" y="-2" width="112" height="25" rx="12"/></g>`;
   $('tree').innerHTML=cloud(150,190,1.2)+cloud(700,120,.8)+
   `<path d="M-20 34C240 6 420 58 700 40S1180-4 1520 46" fill="none" stroke="var(--wood)" stroke-width="22" stroke-linecap="round"/><path d="M930 36C980 46 1010 56 1040 76M330 34C380 62 392 80 402 104" fill="none" stroke="var(--wood)" stroke-width="10" stroke-linecap="round"/>`+
-  [[60,40,-24,1.1,'leaf'],[150,34,28,.9,'leaf2'],[250,30,-34,1,'leaf'],[404,104,40,.9,'leaf'],[420,46,-22,.8,'leaf2'],[560,46,34,1,'leaf'],[640,40,-38,.9,'leaf'],[846,36,24,1,'leaf2'],[1040,76,24,.8,'leaf2'],[1030,70,110,.6,'leaf'],[1140,20,-20,1,'leaf'],[1290,26,30,1.1,'leaf'],[1400,34,-30,.9,'leaf2']].map(a=>leaf(...a)).join('')+pic(300,118,.9)+pic(1290,92,.9)+(k?'':flower(470,52,.9)+flower(1100,34,.8)+flower(700,48,.7));
+  [[60,40,-24,1.1,'leaf'],[150,34,28,.9,'leaf2'],[250,30,-34,1,'leaf'],[404,104,40,.9,'leaf'],[420,46,-22,.8,'leaf2'],[560,46,34,1,'leaf'],[640,40,-38,.9,'leaf'],[846,36,24,1,'leaf2'],[1040,76,24,.8,'leaf2'],[1030,70,110,.6,'leaf'],[1140,20,-20,1,'leaf'],[1290,26,30,1.1,'leaf'],[1400,34,-30,.9,'leaf2']].map(a=>leaf(...a)).join('')+pic(300,118,.9)+pic(1290,92,.9)+(k===1?'':flower(470,52,.9)+flower(1100,34,.8)+flower(700,48,.7));
 }
 
 tree(0);
@@ -89,11 +90,11 @@ function say(text){
 }
 
 let ex,mood=0,turn=0,bed=false,done=false,kind=0,off=false;
-const who=()=>kind?'小柿子':'小草莓';
+const NAMES=['小草莓','小柿子','小兔子'],MAIN=['#F2505E','#F5822A','#5FA544'],ABOUT=['红红的，甜甜的','圆圆的，甜甜的','耳朵长长的，最爱吃胡萝卜'],who=()=>NAMES[kind],other=()=>(kind+1)%NAMES.length;
 const str=p=>{const m=new Uint8Array(ex.memory.buffer);let e=p;while(m[e])e++;return new TextDecoder().decode(m.subarray(p,e))};
 const setMood=m=>{mood=m;ex.ui_voice(m)};
 
-const TALK=[['我想听故事','好呀，我们去找月亮听故事',1],['我要玩游戏','来吧，我们戳泡泡',2],['看看照片','咔嚓，照片在这里',3],['放动画片','小剧场要开演啦',4],['你叫什么名字',()=>`我叫${who()}，${kind?'圆圆的':'红红的'}，甜甜的，你呢？`,0]];
+const TALK=[['我想听故事','好呀，我们去找月亮听故事',1],['我要拔萝卜','好呀，拔萝卜去啰',5],['我要玩游戏','来吧，我们戳泡泡',2],['看看照片','咔嚓，照片在这里',3],['放动画片','小剧场要开演啦',4],['你叫什么名字',()=>`我叫${who()}，${ABOUT[kind]}，你呢？`,0]];
 async function converse(heard,reply,app){
   if(typeof reply==='function')reply=reply();
   if(off){turn++;setMood(0);return say('我现在连不上网，不能聊天。往左滑，听故事、玩游戏都可以')}
@@ -151,8 +152,8 @@ const drag=async dx=>{for(let i=0;i<=6;i++){ex.ui_touch(180-dx/2+dx*i/6,180,1);a
 cv.onkeydown=async e=>{if(!ex)return;if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();drag(e.key==='ArrowRight'?-200:200)}else if(e.key==='Enter'||e.key===' '){e.preventDefault();ex.ui_touch(180,180,1);await wait(80);ex.ui_touch(180,180,0)}};
 const flip=(b,v)=>b.setAttribute('aria-pressed',v);
 $('bed').onclick=e=>{if(!ex)return;turn++;setMood(0);bed=!bed;flip(e.currentTarget,bed);ex.ui_bedtime(+bed);say(bed?`天黑啦，${who()}也困了。`:'天亮啦，早上好！')};
-function fruitChanged(v){kind=v;tree(v);document.documentElement.style.setProperty('--main',v?'#F5822A':'#F2505E');$('fruit').textContent=v?'换成小草莓':'换成小柿子'}
-$('fruit').onclick=()=>{if(!ex)return;turn++;setMood(0);ex.ui_theme(kind?0:1);setTimeout(()=>say(`你好呀，我是${who()}`),700)};
+function fruitChanged(v){kind=v;tree(v);document.documentElement.style.setProperty('--main',MAIN[v]);$('fruit').textContent='换成'+NAMES[other()]}
+$('fruit').onclick=()=>{if(!ex)return;turn++;setMood(0);ex.ui_theme(other());setTimeout(()=>say(`你好呀，我是${who()}`),700)};
 $('net').onclick=e=>{if(!ex)return;off=!off;flip(e.currentTarget,off);ex.ui_offline(+off);cap.textContent=off?'网断了。点一下它，看它怎么说。':'网络恢复了。'};
 $('done').onclick=e=>{if(!ex)return;turn++;setMood(0);done=!done;flip(e.currentTarget,done);ex.ui_time_up(+done);if(!done)say('又可以一起玩啦！')};
 $('mute').onclick=e=>{muted=!muted;flip(e.currentTarget,!muted);e.currentTarget.textContent=muted?'打开声音':'关掉声音';if(muted)try{speechSynthesis.cancel()}catch{}};

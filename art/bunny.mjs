@@ -1,5 +1,5 @@
-// 小兔子和胡萝卜：小草莓的兔耳朵发箍、月亮边的小兔子、游戏里的胡萝卜，都从这里取。
-import { face } from './palette.mjs';
+// 小兔子和胡萝卜：小草莓的兔耳朵发箍、月亮边的小兔子、游戏里的胡萝卜，都从这里取。文件最后是小伙伴“小兔子”。
+import { C, rad, face } from './palette.mjs';
 
 export const FUR = '#FFF7EA', FUR_SHADE = '#E9D8C6', PINK = '#FFA3B1';
 
@@ -39,3 +39,33 @@ export const bunny = (x, y, s = 1, { mood = 'happy' } = {}) => `<g transform="tr
   <ellipse cx="0" cy="-104" rx="52" ry="44" fill="${FUR}"/><path d="M0 -60A52 44 0 0 0 52 -106C44 -80 18 -68 -28 -68Q-16 -60 0 -60Z" fill="${FUR_SHADE}" opacity=".7"/>
   ${face(0, -106, 1, { cheeks: '#FF8F86', mood })}
   ${carrot(0, -36, 0.86, 8)}<ellipse cx="-19" cy="-42" rx="13" ry="9" transform="rotate(24 -19 -42)" fill="${FUR}"/><ellipse cx="19" cy="-40" rx="13" ry="9" transform="rotate(-24 19 -40)" fill="${FUR}"/><path d="M8 -33Q20 -32 30 -46" fill="none" stroke="${FUR_SHADE}" stroke-width="3" stroke-linecap="round"/></g>`;
+
+// ---------- 小伙伴“小兔子” ----------
+// 白脸蛋趴在草地上，手里拿着胡萝卜。耳朵和小草莓的发箍共用同一套图；晚上的样子由程序把这张图调暗。
+const disc = (fill) => `<rect width="360" height="360" fill="#000"/><circle cx="180" cy="180" r="180" fill="${fill}"/>`;
+const NOSE = (x, y, s = 1) => `<g transform="translate(${x} ${y}) scale(${s})"><path d="M0 8V20" stroke="${C.ink}" stroke-width="5" stroke-linecap="round" opacity=".85"/><path d="M-13 -5Q0 -12 13 -5Q12 6 0 12Q-12 6 -13 -5Z" fill="#FF8FA3"/><path d="M-6 -4Q-2 -7 3 -6" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".8"/></g>`;
+const blade = (x, y, h, r, c) => `<path transform="translate(${x} ${y}) rotate(${r})" d="M-7 0Q-5 ${-h * 0.6} 0 ${-h}Q5 ${-h * 0.6} 7 0Z" fill="${c}"/>`;
+const body = `<defs>${rad('g', [[0, '#C4E88A'], [0.55, '#93CE5C'], [1, '#62A845']], 0.5, 0.3, 0.75)}${rad('f', [[0, '#FFFFFF'], [0.5, FUR], [1, '#F6E7D6']], 0.4, 0.3, 0.8)}</defs>${disc('url(#g)')}
+  <clipPath id="c"><circle cx="180" cy="180" r="180"/></clipPath><g clip-path="url(#c)">
+  ${[[26, 128, 44, -28], [44, 106, 50, -14], [66, 92, 40, 4], [296, 92, 40, -4], [318, 108, 50, 16], [336, 130, 44, 30]].map(([x, y, h, r], i) => blade(x, y, h, r, i % 2 ? '#7DBB4B' : '#4F9038')).join('')}
+  <path d="M180 84C266 84 340 122 348 206C354 284 284 336 180 336C76 336 6 284 12 206C20 122 94 84 180 84Z" fill="url(#f)"/>
+  <path d="M348 206C354 284 284 336 180 336C122 336 74 320 44 292C96 316 200 322 270 284C316 258 336 216 334 160Q346 180 348 206Z" fill="${FUR_SHADE}" opacity=".75"/>
+  <g stroke="#D9C3AC" stroke-width="4" stroke-linecap="round"><path d="M30 226L56 230M32 250L58 246M330 226L304 230M328 250L302 246"/></g>
+  ${NOSE(180, 218)}
+  ${carrot(281, 294, 1.22, 38)}<ellipse cx="263" cy="313" rx="21" ry="14" transform="rotate(-20 263 313)" fill="${FUR}"/><path d="M245 321Q262 331 282 312" fill="none" stroke="${FUR_SHADE}" stroke-width="5" stroke-linecap="round"/>
+  </g>`;
+const peek = `<defs>${rad('f', [[0, '#FFFFFF'], [0.5, FUR], [1, '#F6E7D6']], 0.4, 0.2, 0.8)}</defs>
+  <path d="M150 28C236 28 294 74 297 150Q298 172 292 190H8Q2 172 3 150C6 74 64 28 150 28Z" fill="url(#f)" stroke="#D8BFA4" stroke-width="3"/>
+  <path d="M297 150Q298 172 292 190H214C254 176 280 140 282 96Q295 120 297 150Z" fill="${FUR_SHADE}" opacity=".75"/>
+  <g stroke="#D9C3AC" stroke-width="4" stroke-linecap="round"><path d="M12 150L36 154M264 154L288 150"/></g>${NOSE(150, 136)}`;
+const cheek = `<defs>${rad('k', [[0, '#FF8FA3', 0.85], [0.5, '#FF9DAE', 0.6], [1, '#FFA3B1', 0]], 0.5, 0.5, 0.5)}</defs><ellipse cx="30" cy="20" rx="30" ry="20" fill="url(#k)"/>`;
+const button = `${earLined('fold', 46, 56, -10, 0.5)}${earLined('up', 86, 56, 10, 0.5, true)}<path d="M66 40C104 40 128 66 130 102H2C4 66 28 40 66 40Z" fill="${FUR}" stroke="#D8BFA4" stroke-width="3.5"/><path d="M130 102C129 88 124 74 114 62C116 80 110 94 100 102Z" fill="${FUR_SHADE}"/>
+  <ellipse cx="44" cy="72" rx="6" ry="7.5" fill="${C.ink}"/><ellipse cx="88" cy="72" rx="6" ry="7.5" fill="${C.ink}"/><circle cx="42" cy="69" r="2.3" fill="#fff"/><circle cx="86" cy="69" r="2.3" fill="#fff"/><path d="M59 79Q66 75 73 79Q72 86 66 89Q60 86 59 79Z" fill="#FF8FA3"/><ellipse cx="28" cy="84" rx="9" ry="6" fill="#FF9DAE" opacity=".6"/><ellipse cx="104" cy="84" rx="9" ry="6" fill="#FF9DAE" opacity=".6"/>`;
+
+export const bunnyFriend = [
+  ['bunny_body', 360, 360, 0, body],
+  ['bunny_peek', 300, 190, 1, peek],
+  ['bunny_cheek', 60, 40, 1, cheek],
+  ['bunny_button', 132, 102, 1, button],
+  ['bunny_pick', 96, 102, 1, bunny(48, 97, 0.49)],
+];

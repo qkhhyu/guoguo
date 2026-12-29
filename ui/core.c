@@ -6,7 +6,7 @@ const kids_host_t *H;
 ui_state_t S = {.set = {60, 40, 20 * 60 + 30, 0}};
 
 static lv_image_dsc_t *art_table;
-static const app_def_t *const APPS[] = {&APP_HOME, &APP_STORY, &APP_GAME, &APP_ALBUM, &APP_SHOW, &APP_PARENT};
+static const app_def_t *const APPS[] = {&APP_HOME, &APP_STORY, &APP_GARDEN, &APP_GAME, &APP_ALBUM, &APP_SHOW, &APP_PARENT};
 static const app_def_t *cur, *next;
 static lv_obj_t *root, *iris, *peek, *notice;
 static void (*iris_mid)(void);

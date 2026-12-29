@@ -1,4 +1,4 @@
-// 小柿子。每个角色都导出同样的 9 张图，顺序和尺寸一致，见 ui/theme.c。
+// 小柿子。角色要用哪些图，见 ui/theme.c。
 import { C, lin, rad, calyx, face } from './palette.mjs';
 
 const FULL = 360;
@@ -49,4 +49,5 @@ export const persimmon = [
   ['persimmon_cheek', 60, 40, 1, cheek],
   ['persimmon_button', 132, 72, 1, homeButton],
   ['persimmon_mini', 124, 132, 1, mini],
+  ['persimmon_pick', 96, 102, 1, `<g transform="translate(4 4) scale(0.71)">${mini}</g>`],
 ];

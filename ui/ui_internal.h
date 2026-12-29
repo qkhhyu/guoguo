@@ -16,7 +16,7 @@ typedef struct {
     void (*close)(void);            /* 可为空 */
 } app_def_t;
 
-extern const app_def_t APP_HOME, APP_STORY, APP_GAME, APP_ALBUM, APP_SHOW, APP_PARENT;
+extern const app_def_t APP_HOME, APP_STORY, APP_GARDEN, APP_GAME, APP_ALBUM, APP_SHOW, APP_PARENT;
 /* 短名字只在界面内部用；链接时是带前缀的长名字，避免和固件里别的库撞名 */
 #define H guoguo_ui_host
 #define S guoguo_ui_state
@@ -64,12 +64,16 @@ int pager_index(lv_obj_t *pager);
 void pager_goto(lv_obj_t *pager, int index);
 
 /* 角色主题 */
-#define THEME_COUNT 2
+#define THEME_COUNT 3
+#define ART_NONE ART_COUNT
 typedef struct {
     const char *id, *name, *hello;
     uint32_t main, seed, mouth, tongue;
-    art_id_t body, night, peek, leaf, leaf_up, leaf_down, cheek, button, mini, pick;
-    const art_id_t (*ear)[2];       /* 头上的耳朵：平时、竖起、垂下，各分左右。没有就是 NULL */
+    art_id_t body, peek, cheek, button, mini, pick;
+    art_id_t night;                                 /* 和 body 相同时，由程序把 body 调暗 */
+    art_id_t leaf, leaf_up, leaf_down;              /* 头顶的叶子，没有就是 ART_NONE */
+    const art_id_t (*ear)[2];                       /* 耳朵：平时、竖起、垂下，各分左右。没有就是 NULL */
+    int16_t face_y, ear_x, ear_y, ear_peek_y;       /* 眼睛的高度；耳根离中线多远、多高，探头时多高 */
 } theme_t;
 extern const theme_t THEMES[THEME_COUNT];
 extern const theme_t *T;            /* 当前角色 */

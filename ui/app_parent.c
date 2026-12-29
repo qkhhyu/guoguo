@@ -113,11 +113,11 @@ static void dials(void)
     value = text(root_, &font_num_64, T->main, 126, "");
     unit = text(root_, &font_cn_26, 0x8A6A50, 194, "");
     for (int i = 0; i < THEME_COUNT; i++) {
-        fruit[i] = ui_dot(root_, 108 + i * 144, 164, 136, 136, 0xFFE3BD);
+        fruit[i] = ui_dot(root_, MID + (i - 1) * 113, 166, 106, 106, 0xFFE3BD);
         lv_obj_set_style_border_color(fruit[i], lv_color_hex(THEMES[i].main), 0);
         lv_obj_add_flag(fruit[i], LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(fruit[i], choose, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        lv_obj_align(ui_img(fruit[i], art(THEMES[i].pick), 0, 0), LV_ALIGN_CENTER, 0, -2);
+        lv_obj_align(ui_img(fruit[i], art(THEMES[i].pick), 0, 0), LV_ALIGN_CENTER, 0, 0);
     }
     chevron(106, -1);
     chevron(254, 1);

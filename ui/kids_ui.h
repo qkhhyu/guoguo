@@ -31,7 +31,7 @@ typedef struct {
 /* 图包和程序对不上时返回 false，不会崩溃 */
 bool kids_ui_init(const kids_host_t *host, const void *art_bin);
 
-/* 语音打开应用："home" "story" "game" "album" "show"。不认识的名字返回 false。 */
+/* 语音打开应用："home" "story" "garden" "game" "album" "show"。不认识的名字返回 false。 */
 bool kids_ui_open(const char *app);
 const char *kids_ui_current(void);
 
@@ -46,7 +46,7 @@ void kids_ui_set(kids_setting_t id, int value);
  * 孩子正在玩时先等着，回到桌面才显示；点提示下面的小伙伴可以收起来。 */
 void kids_ui_notice(const char *text, const lv_font_t *font);
 void kids_ui_activation(const char *code);      /* 第一次联网要输入的 6 位数字。用 kids_ui_notice(NULL, NULL) 关闭 */
-bool kids_ui_theme(const char *id);           /* "strawberry" 或 "persimmon"。会通过 setting 回调请宿主保存 */
+bool kids_ui_theme(const char *id);           /* "strawberry" "persimmon" "bunny"。会通过 setting 回调请宿主保存 */
 const char *kids_ui_theme_name(void);         /* 小伙伴的中文名，如"小草莓" */
 void kids_ui_offline(bool on);                /* 断网：点小伙伴时改为提议离线玩法 */
 void kids_ui_bedtime(bool on);                /* 晚安时间：只留小伙伴和故事 */

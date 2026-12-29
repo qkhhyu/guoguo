@@ -1,6 +1,6 @@
 # 果果：给 3-6 岁孩子的圆屏 AI 玩具
 
-屏幕就是一颗会说话的水果，默认是小草莓，戴着兔耳朵发箍、别着胡萝卜，也可以换成小柿子。硬件是微雪 ESP32-S3-Touch-LCD-1.85B。
+屏幕就是小伙伴的脸，会说话。默认是小草莓，戴着兔耳朵发箍、别着胡萝卜，也可以换成小柿子或小兔子。硬件是微雪 ESP32-S3-Touch-LCD-1.85B。
 
 设计、美术、代码都由 AI 完成。人只看效果、提意见。开工前先读：
 
@@ -40,11 +40,16 @@
 
 ## 加一个应用
 
-新建 `ui/app_xxx.c`，定义一个 `app_def_t`，登记到 `core.c` 的 `APPS`，在 `app_home.c` 加一页，在 `guoguo_board.cc` 的 `open_app` 工具里加名字，再给 `tools/check.mjs` 加检查。
+新建 `ui/app_xxx.c`，定义一个 `app_def_t`，登记到 `core.c` 的 `APPS`，在 `app_home.c` 加一页，在 `guoguo_board.cc` 的 `open_app` 工具里加名字，再给 `tools/check.mjs` 加检查。要念新句子，把文件名加进 `tools/sdcard.py` 的 `ui_phrases()`。
 
-## 加一个水果
+## 加一个小伙伴
 
-照 `art/persimmon.mjs` 画 9 张图，在 `art/ui_art.mjs` 引入，在 `ui/theme.c` 加一行，`THEME_COUNT` 加一。头上要戴东西，再参考 `art/strawberry.mjs` 的兔耳朵。
+1. 照 `art/persimmon.mjs`（水果）或 `art/bunny.mjs` 的 `bunnyFriend`（动物）画图，在 `art/ui_art.mjs` 引入。
+2. 在 `ui/theme.c` 加一行，`THEME_COUNT` 加一；在 `guoguo_board.cc` 的 `change_friend` 工具和 `sim/page.html` 的 `NAMES` 里加名字。
+3. 家长设置里一排放三个，再多要改 `app_parent.c` 的排法。
+
+能省就省：没有叶子填 `ART_NONE`；不画夜景图就让 `night` 和 `body` 用同一张，程序会调暗；兔耳朵的 6 张图是共用的。
+图包上限 6 MB，只剩约 0.35 MB，一张整屏图要 0.25 MB。加图前先算够不够。
 
 ## 设计规则
 

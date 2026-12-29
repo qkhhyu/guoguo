@@ -3,7 +3,8 @@
 import { C, lin, rad, star, cloud } from './palette.mjs';
 import { persimmon } from './persimmon.mjs';
 import { strawberry } from './strawberry.mjs';
-import { bunny, carrot, carrotGhost } from './bunny.mjs';
+import { bunny, bunnyFriend, carrot, carrotGhost } from './bunny.mjs';
+import { garden } from './garden.mjs';
 
 const FULL = 360;
 const disc = (fill) => `<rect width="360" height="360" fill="#000"/><circle cx="180" cy="180" r="180" fill="${fill}"/>`;
@@ -95,7 +96,7 @@ const play = `<circle cx="60" cy="60" r="58" fill="#fff" opacity=".94"/><path d=
 const heart = `<path d="M24 42C-8 20 8 0 24 13C40 0 56 20 24 42Z" fill="#FF5A6E"/><path d="M11 16Q13 10 19 10" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" opacity=".8"/>`;
 
 export const UI_ART = [
-  ...persimmon, ...strawberry,
+  ...persimmon, ...strawberry, ...bunnyFriend, ...garden,
   ['home_moon', FULL, FULL, 0, homeMoon],
   ['home_ball', FULL, FULL, 0, homeBall],
   ['home_stage', FULL, FULL, 0, homeStage],

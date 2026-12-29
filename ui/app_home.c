@@ -1,9 +1,9 @@
 /* 桌面：一颗会变身的圆。每一页是一个铺满屏幕的圆东西，没有文字，停下来会念出名字。 */
 #include "ui_internal.h"
 
-enum { P_FRIEND, P_STORY, P_GAME, P_ALBUM, P_SHOW, P_COUNT };
-static const char *const SAY[P_COUNT] = {NULL, "听故事", "玩游戏", "看照片", "看动画"};
-static const app_def_t *const APP[P_COUNT] = {NULL, &APP_STORY, &APP_GAME, &APP_ALBUM, &APP_SHOW};
+enum { P_FRIEND, P_STORY, P_GARDEN, P_GAME, P_ALBUM, P_SHOW, P_COUNT };      /* 晚安时间只留前两页 */
+static const char *const SAY[P_COUNT] = {NULL, "听故事", "拔萝卜", "玩游戏", "看照片", "看动画"};
+static const app_def_t *const APP[P_COUNT] = {NULL, &APP_STORY, &APP_GARDEN, &APP_GAME, &APP_ALBUM, &APP_SHOW};
 
 static lv_obj_t *pager, *dots[P_COUNT];
 static int last;      /* 从应用回来时停在原来那一页 */
@@ -38,6 +38,10 @@ static void build(lv_obj_t *page, int i)
         for (int k = 0; k < 3; k++) loop(ui_img(page, art(ART_STAR), AT[k].x - 18, AT[k].y - 18), twinkle, 255, 60, 700 + k * 260, 300);
         break;
     }
+    case P_GARDEN:
+        ui_img(page, art(ART_HOME_BASKET), 0, 0);
+        loop(ui_img(page, art(ART_HEART), 226, 90), ui_anim_y, 90, 78, 900, 0);
+        break;
     case P_GAME: {
         ui_img(page, art(ART_HOME_BALL), 0, 0);
         loop(ui_img(page, art(ART_BUBBLE_BLUE), 40, 214), ui_anim_y, 214, 196, 1300, 0);
@@ -50,7 +54,7 @@ static void build(lv_obj_t *page, int i)
         break;
     case P_SHOW: {
         ui_img(page, art(ART_HOME_STAGE), 0, 0);
-        ui_img(page, art(T->mini), 118, 296 - art(T->mini)->header.h);
+        ui_img(page, art(T->mini), MID - art(T->mini)->header.w / 2, 296 - art(T->mini)->header.h);
         loop(ui_img(page, art(ART_STAR), 98, 128), ui_anim_y, 128, 116, 900, 0);
         loop(ui_img(page, art(ART_STAR), 226, 118), ui_anim_y, 118, 132, 1100, 0);
         break;
@@ -86,7 +90,7 @@ static void tap(int i, lv_point_t p)
     else H->talk();
 }
 
-/* 家长入口：在小伙伴的叶子上按住 1.5 秒。孩子误触后还有一道算术题。 */
+/* 家长入口：按住小伙伴的头顶 1.5 秒。孩子误触后还有一道算术题。 */
 static void hold(int i, lv_point_t p)
 {
     if (i == P_FRIEND && p.y < 100) ui_go(&APP_PARENT);

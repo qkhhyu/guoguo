@@ -168,12 +168,12 @@ private:
     void InitializeTools() {
         auto& mcp = McpServer::GetInstance();
         mcp.AddTool("self.toy.open_app",
-                    "打开玩具里的应用。孩子说想听故事、玩游戏、看照片、看动画片或者回家时调用。"
-                    "app 只能是 story（故事）、game（戳泡泡游戏）、album（照片）、show（动画）、home（主页）。"
+                    "打开玩具里的应用。孩子说想听故事、拔萝卜、玩游戏、看照片、看动画片或者回家时调用。"
+                    "app 只能是 story（故事）、garden（拔萝卜）、game（戳泡泡游戏）、album（照片）、show（动画）、home（主页）。"
                     "调用后只说一句简短的话，比如\"好呀，我们去听故事\"，应用会在你说完后打开。",
                     PropertyList({Property("app", kPropertyTypeString)}), [this](const PropertyList& p) -> ReturnValue {
                         const auto app = p["app"].value<std::string>();
-                        for (const char* known : {"story", "game", "album", "show", "home"}) {
+                        for (const char* known : {"story", "garden", "game", "album", "show", "home"}) {
                             if (app != known) continue;
                             display_->OpenAfterTalking(app);
                             return true;
@@ -181,7 +181,7 @@ private:
                         return std::string("没有这个应用");
                     });
         mcp.AddTool("self.toy.change_friend",
-                    "更换屏幕上的小伙伴形象。孩子说想要草莓或柿子时调用。friend 只能是 strawberry（小草莓）或 persimmon（小柿子）。",
+                    "更换屏幕上的小伙伴形象。孩子说想要草莓、柿子或兔子时调用。friend 只能是 strawberry（小草莓）、persimmon（小柿子）或 bunny（小兔子）。",
                     PropertyList({Property("friend", kPropertyTypeString)}),
                     [this](const PropertyList& p) -> ReturnValue { return display_->SetFriend(p["friend"].value<std::string>()); });
     }

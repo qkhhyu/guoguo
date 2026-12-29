@@ -48,7 +48,7 @@ def ui_phrases():
     """界面会念的全部句子，直接从 C 源码里收集"""
     colors = re.findall(r'"(\S+?)"', re.search(r'NAME\[\] = \{(.+?)\}', (ROOT / 'ui/app_game.c').read_text('utf-8')).group(1))
     out = []
-    for f in ('theme.c', 'app_home.c', 'app_story.c', 'app_game.c', 'app_media.c', 'core.c'):
+    for f in ('theme.c', 'app_home.c', 'app_story.c', 'app_garden.c', 'app_game.c', 'app_media.c', 'core.c'):
         code = re.sub(r'/\*.*?\*/', '', (ROOT / 'ui' / f).read_text('utf-8'), flags=re.S)
         for s in re.findall(r'"((?:[^"\\]|\\.)*)"', code):
             if not re.search(r'[\u4e00-\u9fff]', s) or s in colors or re.fullmatch(r'小..', s):

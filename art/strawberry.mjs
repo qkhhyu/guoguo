@@ -1,4 +1,4 @@
-// 小草莓，戴着兔耳朵发箍，别着胡萝卜。前 9 张和小柿子一样，另外多 6 张兔耳朵和 1 张选角色用的小图，见 ui/theme.c。
+// 小草莓，戴着兔耳朵发箍，别着胡萝卜。比小柿子多 6 张兔耳朵，见 ui/theme.c。
 import { C, lin, rad, face } from './palette.mjs';
 import { carrot, ear, earLined, headband } from './bunny.mjs';
 
@@ -69,7 +69,7 @@ export const strawberry = [
   ['strawberry_cheek', 60, 40, 1, cheek],
   ['strawberry_button', 132, 102, 1, button],
   ['strawberry_mini', 124, 176, 1, mini],
-  ['strawberry_pick', 124, 132, 1, `<g transform="translate(18 5) scale(0.71)">${mini}</g>`],
+  ['strawberry_pick', 96, 102, 1, `<g transform="translate(11 0) scale(0.59)">${mini}</g>`],
   ['strawberry_ear_l', EW, EH, 1, ear('fold', 60, 108, -9, 0.98)],
   ['strawberry_ear_r', EW, EH, 1, ear('up', EW - 60, 108, 9, 0.94, true)],
   ['strawberry_ear_l_up', EW, EH, 1, ear('up', 60, 108, -5, 0.96)],
