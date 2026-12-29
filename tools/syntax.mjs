@@ -22,7 +22,6 @@ function split(line) {
 }
 const only = process.argv.slice(2);
 const jobs = JSON.parse(readFileSync(db, 'utf8')).filter(c => c.file.replace(/\\/g, '/').includes('/boards/guoguo/') && (only.length ? only.includes(basename(c.file)) : !/^font_/.test(basename(c.file))));
-jobs.sort((a, b) => b.file.endsWith('.cc') - a.file.endsWith('.cc'));      // C++ 慢，先做
 let bad = 0;
 const check = (c) => new Promise(done => {
   const args = split(c.command), exe = args.shift(), o = args.indexOf('-o');
@@ -37,6 +36,8 @@ const check = (c) => new Promise(done => {
     done();
   });
 });
-// 一个 C++ 编译进程要几百 MB，内存宽裕才多开
-await Promise.all(Array.from({ length: freemem() > 8 * 1024 ** 3 ? 5 : 2 }, async () => { for (let c; (c = jobs.shift());) await check(c); }));
+// 一个 C++ 编译进程要几百 MB，内存宽裕才多开；C 文件小，另排一队同时做
+const cpp = jobs.filter(c => c.file.endsWith('.cc')), plain = jobs.filter(c => !c.file.endsWith('.cc')), free = freemem() / 1024 ** 3;
+const queue = (list, n) => Array.from({ length: n }, async () => { for (let c; (c = list.shift());) await check(c); });
+await Promise.all([...queue(cpp, free > 8 ? 5 : free > 4 ? 3 : 2), ...queue(plain, 3)]);
 process.exit(bad ? 1 : 0);

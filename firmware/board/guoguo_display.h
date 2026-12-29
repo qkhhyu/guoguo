@@ -1,5 +1,6 @@
 // 果果界面和小智之间的桥。小智以为这是一块普通屏幕，实际上由 ui/ 里的界面接管。
 #pragma once
+#include "device_state.h"
 #include "display/display.h"
 #include "kids_ui.h"
 
@@ -19,6 +20,19 @@ class GuoguoCodec;
 class MediaPlayer;
 class Sensors;
 class Transfer;
+
+// 什么时候该自己挂断，每秒问一次。只看多久没有对答，因为房间里有人聊天、放电视时，人声检测几乎一直有反应
+struct ChatWatch {
+    int seconds = 0, waiting = 0, silent = 0;      // 聊了几秒；几秒没有对答；几秒没人出声
+
+    // busy：正在连接、刚听懂一句，或者它正在说。hurry：别等太久，但有人正说着就再等等
+    bool GiveUp(bool busy, bool someone_speaking, bool hurry) {
+        seconds++;
+        waiting = busy ? 0 : waiting + 1;
+        silent = someone_speaking ? 0 : silent + 1;
+        return waiting >= 30 || (hurry && waiting >= 10 && silent >= 2);
+    }
+};
 
 class GuoguoDisplay : public Display {
 public:
@@ -49,6 +63,8 @@ private:
     void Unlock() override;
     void Tick();               // 每 50 毫秒：把小智的状态翻译成小伙伴的表情
     void EverySecond();        // 断网、晚安时间、每天玩多久、电量
+    void EndChat();            // 不聊了，马上挂断。在界面任务里调用
+    void WatchChat(bool someone_speaking);      // 聊完了没人挂断，就自己挂断
     void CountTime(bool clock_ok, const struct tm& now);
     void ReportStatus(bool clock_ok, const struct tm& now);
     void ChangeSetting(kids_setting_t id, int value);
@@ -70,13 +86,17 @@ private:
     std::atomic<bool> heard_{false}, happy_{false}, ended_{false}, notice_shown_{false}, expect_hotspot_{false}, hotspot_shown_{false};
     std::atomic<int> progress_{-1};
     kids_voice_t voice_ = KIDS_VOICE_IDLE;
+    DeviceState last_state_ = kDeviceStateUnknown;
+    int ending_ticks_ = 0;     // 正在挂断，小智的状态还没跟上。最多等这么久
+    ChatWatch watch_;
+    bool understood_ = false;  // 这一秒里听懂了一句
     int happy_ticks_ = 0, ticks_ = 0, voice_ticks_ = 0, seconds_ = 0;
     std::string playing_;      // 正在讲的故事，没有就是空的
     uint32_t second_at_ = 0;
-    std::mutex pending_mutex_;
-    std::string pending_app_;
+    std::mutex pending_mutex_;                  // 保护下面三个，小智的任务写，界面任务取
+    std::string pending_app_, heard_text_, says_text_;
     int pending_ticks_ = 0;
-    int settings_[KIDS_SET_COUNT] = {60, 40, 20 * 60 + 30, 0, 75};
+    int settings_[KIDS_SET_COUNT] = {60, 40, 20 * 60 + 30, 0, 75, 1};
     uint32_t unsaved_ = 0;      // 哪几项设置还没存进 Flash
     int hotspot_seconds_ = 0;   // 热点开了多久没有手机连上来
     bool transfer_wanted_ = false;

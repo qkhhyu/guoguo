@@ -21,14 +21,13 @@
 
 #include <cstring>
 #include <ctime>
+#include <utility>
 
 #define TAG "GuoguoDisplay"
 
-LV_FONT_DECLARE(BUILTIN_TEXT_FONT);
-
 static constexpr int kTickMs = 50;
 // 亮度存在小智自己的 display/brightness 里，这样说“亮一点”和在设置里调是同一个值
-static constexpr const char* kSettingKeys[KIDS_SET_COUNT] = {"volume", "minutes", "bedtime", "friend", nullptr};
+static constexpr const char* kSettingKeys[KIDS_SET_COUNT] = {"volume", "minutes", "bedtime", "friend", nullptr, "text"};
 static GuoguoDisplay* self;      // 界面的回调是 C 函数，靠它找到对象
 
 GuoguoDisplay::GuoguoDisplay(esp_lcd_panel_io_handle_t io, esp_lcd_panel_handle_t panel, esp_lcd_touch_handle_t touch, Sensors& sensors) : sensors_(sensors) {
@@ -100,6 +99,7 @@ kids_host_t GuoguoDisplay::MakeHost() {
         self->media_->StopPrompt();
         Application::GetInstance().ToggleChatState();
     };
+    h.hang_up = [] { self->EndChat(); };
     h.read = [](const char* tale, kids_cmd_t cmd) { self->Play(MediaPlayer::ClipPath(tale), cmd); };
     h.count = [](kids_media_t k) { return k == KIDS_STORY ? self->content_->stories() : k == KIDS_PHOTO ? self->content_->photos() : 0; };
     h.announce = [](kids_media_t k, int i) {
@@ -127,7 +127,6 @@ kids_host_t GuoguoDisplay::MakeHost() {
         self->transfer_wanted_ = on;
         Application::GetInstance().Schedule([on] { self->SwitchTransfer(on); });
     };
-    h.text_font = &BUILTIN_TEXT_FONT;
     h.alloc_big = [](size_t bytes) { return heap_caps_aligned_alloc(16, bytes, MALLOC_CAP_SPIRAM); };
     h.free_big = [](void* p) { heap_caps_free(p); };
     return h;
@@ -162,7 +161,7 @@ void GuoguoDisplay::SetupUI() {
     lv_rand_set_seed(esp_random());
     const int64_t begin = esp_timer_get_time();
     const uint8_t* art = MapPartition("art", "ART2");
-    if (!art || !kids_ui_init(&host, art)) {
+    if (!art || !kids_ui_init(&host, art, MapPartition("font", "FNT1"))) {      // 没有字库也能用，只是聊天时不写字
         ESP_LOGE(TAG, "Art does not match this firmware; flash the art partition again");
         lv_obj_set_style_bg_color(lv_screen_active(), lv_color_hex(0x7A1020), 0);
         lv_obj_set_style_bg_opa(lv_screen_active(), LV_OPA_COVER, 0);
@@ -194,6 +193,13 @@ void GuoguoDisplay::Tick() {
     } else {
         heard_ = false;
     }
+    // 挂断时服务器正要回答，这句回答会晚到一步。小智以为又在说话，其实没有声音，也没人来结束它
+    if (state == kDeviceStateSpeaking && last_state_ == kDeviceStateIdle) EndChat();
+    last_state_ = state;
+    if (ending_ticks_ > 0) {
+        ending_ticks_ = state == kDeviceStateIdle ? 0 : ending_ticks_ - 1;
+        voice = KIDS_VOICE_IDLE;
+    }
 
     // 等小伙伴说完"好呀，我们去听故事"，再打开应用并结束对话
     std::string open;
@@ -205,8 +211,10 @@ void GuoguoDisplay::Tick() {
         }
     }
     if (!open.empty()) {
+        kids_ui_open(open.c_str());      // 先换画面再挂断，不然停着的故事会先响一声
+        EndChat();                       // 晚安时间打不开，也一样要挂断
+        kids_ui_voice(KIDS_VOICE_IDLE);
         voice = KIDS_VOICE_IDLE;
-        if (state == kDeviceStateListening || state == kDeviceStateSpeaking) app.ToggleChatState();
     }
 
     if (voice != voice_) {
@@ -214,7 +222,17 @@ void GuoguoDisplay::Tick() {
         if (voice != KIDS_VOICE_IDLE) media_->StopPrompt();
         kids_ui_voice(voice);
     }
-    if (!open.empty()) kids_ui_open(open.c_str());
+    std::string heard, says;
+    {
+        std::lock_guard<std::mutex> lock(pending_mutex_);
+        heard.swap(heard_text_);
+        says.swap(says_text_);
+    }
+    if (!heard.empty()) {
+        understood_ = true;
+        kids_ui_heard(heard.c_str());      // 不在聊天时，界面自己会忽略
+    }
+    if (!says.empty()) kids_ui_says(says.c_str());
     kids_ui_voice_level(voice == KIDS_VOICE_SPEAKING ? codec_->output_level() : voice == KIDS_VOICE_LISTENING ? codec_->input_level() : 0);
 
     const int p = progress_.exchange(-1);
@@ -230,7 +248,7 @@ void GuoguoDisplay::Tick() {
     }
     if ((notice_shown_ && !ForAdults(state)) || (hotspot_shown_ && !WifiManager::GetInstance().IsConfigMode())) {
         notice_shown_ = hotspot_shown_ = expect_hotspot_ = false;
-        kids_ui_notice(nullptr, nullptr);
+        kids_ui_notice(nullptr);
     }
     ticks_++;
     if (app.IsVoiceDetected()) voice_ticks_++;
@@ -240,8 +258,48 @@ void GuoguoDisplay::Tick() {
     }
 }
 
+// 小智没有现成的“挂断”：说话时要先打断，回到听的状态才能挂。正在连接时它会占着主任务，等连上了再挂
+void GuoguoDisplay::EndChat() {
+    auto& app = Application::GetInstance();
+    voice_ = KIDS_VOICE_IDLE;
+    if (ending_ticks_ > 0 || app.GetDeviceState() == kDeviceStateIdle) return;
+    ending_ticks_ = 15 * 1000 / kTickMs;
+    app.Schedule([] {
+        auto& app = Application::GetInstance();
+        const DeviceState state = app.GetDeviceState();
+        if (state == kDeviceStateConnecting) {
+            app.SetDeviceState(kDeviceStateIdle);
+            return;
+        }
+        if (state == kDeviceStateSpeaking) {
+            app.AbortSpeaking(kAbortReasonNone);
+            app.GetAudioService().ResetDecoder();      // 还没放完的也不放了
+            app.SetDeviceState(kDeviceStateListening);
+        }
+        if (app.GetDeviceState() == kDeviceStateListening) app.WakeWordInvoke("");      // 正在听的时候，它的意思是挂断
+    });
+}
+
+// 小智要等服务器说再见才算聊完。旁边一直有人说话就一直不挂，说的话都会传到服务器。所以一会儿没对上话，就自己挂断
+void GuoguoDisplay::WatchChat(bool someone_speaking) {
+    const bool understood = std::exchange(understood_, false);
+    if (voice_ == KIDS_VOICE_IDLE) {
+        watch_ = {};
+        return;
+    }
+    static constexpr int kLong = 5 * 60;
+    const bool speaking = voice_ == KIDS_VOICE_SPEAKING || voice_ == KIDS_VOICE_HAPPY;
+    const bool app_waits = voice_ == KIDS_VOICE_LISTENING && strcmp(kids_ui_current(), "home") != 0;                           // 应用停着等它聊完
+    const bool forgotten = watch_.seconds >= kLong && lv_display_get_inactive_time(lv_display_) >= kLong * 1000;      // 聊了很久，一直没人碰过屏幕
+    if (!watch_.GiveUp(understood || speaking || last_state_ == kDeviceStateConnecting, someone_speaking, app_waits || forgotten)) return;
+    ESP_LOGI(TAG, "Hang up after %d s, no exchange for %d s", watch_.seconds, watch_.waiting);
+    EndChat();
+    kids_ui_voice(KIDS_VOICE_IDLE);
+}
+
 void GuoguoDisplay::EverySecond() {
     const bool listening = Application::GetInstance().GetDeviceState() == kDeviceStateListening;
+    WatchChat(voice_ticks_ >= 3);
     if (++seconds_ % 10 == 0 || listening) {
         const int mic = codec_->TakeMicPeak(), ref = codec_->TakeRefPeak();
         if (codec_->input_enabled()) ESP_LOGI(TAG, "%s: mic peak %d, speaker loopback peak %d, human voice %d%%", listening ? "Listening" : "Waiting", mic, ref, voice_ticks_ * 100 / ticks_);
@@ -403,9 +461,15 @@ static std::string SixDigits(const char* s) {
 
 void GuoguoDisplay::SetChatMessage(const char* role, const char* content) {
     if (!content || !content[0]) return;
-    if (strcmp(role, "user") == 0) heard_ = true;      // 听懂了，正在想怎么回答
+    const bool user = strcmp(role, "user") == 0;
+    if (user || strcmp(role, "assistant") == 0) {      // 小伙伴听到的、正在说的。界面任务来取，见 Tick
+        std::lock_guard<std::mutex> lock(pending_mutex_);
+        (user ? heard_text_ : says_text_) = content;
+        if (user) heard_ = true;                       // 听懂了，正在想怎么回答
+        return;
+    }
     const DeviceState state = Application::GetInstance().GetDeviceState();
-    if (!ready_ || strcmp(role, "system") != 0 || !ForAdults(state)) return;
+    if (!ready_ || !ForAdults(state)) return;
     if (state == kDeviceStateWifiConfiguring) {
         // 存过 Wi-Fi 又没人要换，就不该有热点：多半是大人点了“换一个 Wi-Fi”马上又退出了
         if (expect_hotspot_ || SsidManager::GetInstance().GetSsidList().empty()) ExpectHotspot();
@@ -417,8 +481,8 @@ void GuoguoDisplay::SetChatMessage(const char* role, const char* content) {
     DisplayLockGuard lock(this);
     notice_shown_ = true;
     if (state == kDeviceStateUpgrading && strcmp(kids_ui_current(), "home") != 0) kids_ui_open("home");      // 升级完会重启，先停下手里的游戏
-    if (code.empty()) kids_ui_notice(content, &BUILTIN_TEXT_FONT);
-    else kids_ui_activation(code.c_str());      // 服务器给的整句话里有内置字体没有的字，只取数字
+    if (code.empty()) kids_ui_notice(content);
+    else kids_ui_activation(code.c_str());      // 服务器给的是一整句话，只取数字
 }
 
 void GuoguoDisplay::ClearChatMessages() { heard_ = false; }

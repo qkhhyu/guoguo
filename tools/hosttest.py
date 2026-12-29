@@ -3,6 +3,7 @@ import array
 import datetime
 import math
 import os
+import random
 import re
 import struct
 import subprocess
@@ -43,7 +44,7 @@ struct MediaPlayer { static uint32_t Hash(const std::string&); };
 struct Transfer { static std::string Decode(const std::string&); static bool Allowed(const std::string&); static std::string Quote(const std::string&); };
 struct Sensors { static int64_t ToSeconds(const uint8_t bcd[7]); static void FromSeconds(int64_t utc, uint8_t bcd[7]); static int Percent(int gauge, int millivolts); };
 ''' + ''.join(func(*f) for f in (
-    ('media_player.cc', 'struct Adpcm'), ('media_player.cc', 'uint32_t MediaPlayer::Hash'), ('content.cc', 'std::string Content::Title'), ('guoguo_display.cc', 'static std::string SixDigits'),
+    ('media_player.cc', 'struct Adpcm'), ('media_player.cc', 'uint32_t MediaPlayer::Hash'), ('content.cc', 'std::string Content::Title'), ('content.cc', 'static void Dither'), ('guoguo_display.cc', 'static std::string SixDigits'), ('guoguo_display.h', 'struct ChatWatch'),
     ('transfer.cc', 'std::string Transfer::Decode'), ('transfer.cc', 'bool Transfer::Allowed'), ('transfer.cc', 'std::string Transfer::Quote'),
     ('sensors.cc', 'int64_t Sensors::ToSeconds'), ('sensors.cc', 'void Sensors::FromSeconds'), ('sensors.cc', 'int Sensors::Percent'))) + '''
 static std::string Bytes(const char* s) { std::string out; for (; s[0] && s[1]; s += 2) out += static_cast<char>(strtol(std::string(s, 2).c_str(), nullptr, 16)); return out; }
@@ -65,6 +66,20 @@ int main() {
             case 'S': r = std::to_string(Sensors::ToSeconds(reinterpret_cast<const uint8_t*>(Bytes(s.c_str()).data()))); break;
             case 'F': Sensors::FromSeconds(atoll(s.c_str()), t); r = Hex(std::string(reinterpret_cast<char*>(t), 7)); break;
             case 'P': { int g = 0, mv = 0; sscanf(s.c_str(), "%d %d", &g, &mv); r = std::to_string(Sensors::Percent(g, mv)); break; }
+            case 'C': {      // 一张 24×24 的图
+                uint16_t p[576];
+                Dither(reinterpret_cast<const uint8_t*>(Bytes(s.c_str()).data()), p, 24);
+                for (int c : p) r += std::to_string(c) + ' ';
+                break;
+            }
+            case 'W': {      // 一秒一个字母：l 安静，v 有人说话，u 听懂一句，t 在想，s 它在说。前面加 ! 表示别等太久。答案是第几秒挂断
+                ChatWatch w;
+                const bool hurry = s[0] == '!';
+                int at = 0;
+                for (size_t i = hurry; i < s.size() && !at; i++) if (w.GiveUp(s[i] == 'u' || s[i] == 's', s[i] == 'v', hurry && s[i] != 't')) at = w.seconds;
+                r = std::to_string(at);
+                break;
+            }
             case 'V': { Adpcm d; for (unsigned char c : Bytes(s.c_str())) r += std::to_string(d.Decode(c & 15)) + ' ', r += std::to_string(d.Decode(c >> 4)) + ' '; break; }
         }
         printf("%s\\n", r.c_str());
@@ -114,6 +129,11 @@ for d in [datetime.datetime(y, m, day, 23, 59, 58, tzinfo=utc) for y in (2000, 2
 add('S', '80000001010125', -1)      # 停过电
 add('S', '00000001011325', -1)      # 没有 13 月
 
+# 聊完了自己挂断：对答不断就一直聊；旁边说个不停、但没有一句是对它说的，也要挂断
+chat = 'vvutsssll'
+for text, want in ((chat * 60, 0), ('!' + chat * 60, 0), ('s' * 200, 0), ('l' * 99, 30), ('v' * 99, 30), ('!' + 'l' * 99, 10), ('!' + 'v' * 99, 30), ('!' + 'v' * 13 + 'l' * 9, 15), ('!' + chat + 'l' * 99, 17), ('u' + 't' * 99, 31), ('!u' + 't' * 99, 31)):
+    add('W', text, want)
+
 # 电量：量得准就用电量计的，差太多就按电压估；电压越高电越多
 add('P', '56 3820', 56)
 add('P', '0 4200', 100)
@@ -130,6 +150,19 @@ def close(got):
     noise = sum((a - b) ** 2 for a, b in zip(wave, back)) / len(wave)
     return len(back) == len(wave) and 10 * math.log10(sum(a * a for a in wave) / len(wave) / noise) > 18
 add('V', packed.hex(), '信噪比大于 18 dB', close)
+
+# 照片的颜色：和插画用的办法一致，纯黑、纯白不变，平均颜色也不变
+pattern = [int(n) for n in re.search(r'const B = \[(.*?)\]', (ROOT / 'tools/art.mjs').read_text('utf-8'), re.S)[1].split(',')]
+noise = random.Random(1)
+def dithered(px):
+    q = lambda v, top, i: min(top, math.floor(v * top / 255 + (pattern[i // 24 % 8 * 8 + i % 24 % 8] + 0.5) / 64))
+    return ''.join(f'{q(r, 31, i) << 11 | q(g, 63, i) << 5 | q(b, 31, i)} ' for i, (r, g, b) in enumerate(px))
+for px in ([(0, 0, 0)] * 576, [(255, 255, 255)] * 576, [(i % 24 * 11, i // 24 * 11, 255 - i % 24 * 11) for i in range(576)], [tuple(noise.randrange(256) for _ in range(3)) for _ in range(576)]):
+    add('C', bytes(v for p in px for v in p).hex(), dithered(px))
+def smooth(got):
+    p = list(map(int, got.split()))
+    return all(abs(sum(p_ >> shift & top for p_ in p) / len(p) * 255 / top - v) < 0.7 for shift, top, v in ((11, 31, 200), (5, 63, 101), (0, 31, 77)))
+add('C', bytes((200, 101, 77)).hex() * 576, '平均颜色还是 200, 101, 77', smooth)
 
 r = subprocess.run([str(out / 'a.exe')], input='\n'.join(f'{k} {t}' for k, t, _, _ in cases).encode(), capture_output=True, check=True)
 got = r.stdout.decode('utf-8').splitlines()

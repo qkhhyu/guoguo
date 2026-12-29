@@ -228,7 +228,7 @@ private:
                         return std::string("没有这个应用");
                     });
         mcp.AddTool("self.toy.change_friend",
-                    "更换屏幕上的小伙伴形象。孩子说想要草莓、柿子或兔子时调用。friend 只能是 strawberry（小草莓）、persimmon（小柿子）或 bunny（小兔子）。",
+                    "更换屏幕上的小伙伴形象。孩子说想要草莓、小猫或兔子时调用。friend 只能是 strawberry（小草莓）、cat（小蓝猫）或 bunny（小兔子）。",
                     PropertyList({Property("friend", kPropertyTypeString)}),
                     [this](const PropertyList& p) -> ReturnValue { return display_->SetFriend(p["friend"].value<std::string>()); });
     }

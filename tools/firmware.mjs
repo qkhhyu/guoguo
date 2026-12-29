@@ -52,6 +52,11 @@ endif()
     include("\${CMAKE_CURRENT_SOURCE_DIR}/boards/\${BOARD_DIR}/board.cmake" OPTIONAL)
 endif()
 partition_table_get_partition_info(size "--partition-name assets" "size")\n`],
+  // 我们有自己的字库，不带小智那份 1.3 MB 的，它的分区已经让出来了
+  ['    if(BUILTIN_TEXT_FONT)\n        list(APPEND BUILD_ARGS "--builtin_text_font"', '    if(BUILTIN_TEXT_FONT AND NOT CONFIG_BOARD_TYPE_GUOGUO_185B)\n        list(APPEND BUILD_ARGS "--builtin_text_font"'],
+]);
+patch('main/assets.cc', [      // 也不用服务器把每个字的图形跟着文字发过来，省流量和内存
+  ['.glyph_push = true,\n        .bundle = NOTO_FONT_BUNDLE_ID,', '.glyph_push = false,\n        .bundle = NOTO_FONT_BUNDLE_ID,'],
 ]);
 patch('main/Kconfig.projbuild', [
   ['    config BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_LCD_1_85B\n', `    config BOARD_TYPE_GUOGUO_185B
@@ -69,7 +74,7 @@ mkdirSync(BOARD, { recursive: true });
 const wanted = new Map();
 for (const [dir, ext] of [['firmware/board', /./], ['ui', /\.[ch]$/], ['build/fonts', /\.c$/], ['build/web', /\.h$/]])
   for (const f of readdirSync(at(dir))) if (ext.test(f)) wanted.set(f, at(dir, f));
-for (const f of ['art.bin', 'voice.bin']) wanted.set(f, at('build', f));
+for (const f of ['font.bin', 'art.bin', 'voice.bin']) wanted.set(f, at('build', f));
 for (const f of readdirSync(BOARD)) if (!wanted.has(f)) rmSync(join(BOARD, f));
 for (const [f, src] of wanted) {      // 内容没变就不动，避免无谓的重新编译
   const dst = join(BOARD, f), data = readFileSync(src);

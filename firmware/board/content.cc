@@ -118,6 +118,21 @@ const lv_image_dsc_t* Content::Image(const std::string& path) {
     return &s.dsc;
 }
 
+// 屏幕上一个点只有六万多种颜色。直接去掉零头，天空和脸上会出现一圈圈色带；
+// 把零头按 8×8 的花纹分给旁边的点，看起来就是平滑的。插画也是这样处理的，见 tools/art.mjs
+static void Dither(const uint8_t* rgb, uint16_t* out, int side) {
+    static constexpr uint8_t kPattern[64] = {
+        0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22,
+        3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21};
+    for (int y = 0; y < side; y++) {
+        for (int x = 0; x < side; x++, rgb += 3) {
+            const uint32_t extra = (kPattern[y % 8 * 8 + x % 8] * 2 + 1) * 255;
+            const uint32_t r = (rgb[0] * 3968 + extra) / 32640, g = (rgb[1] * 8064 + extra) / 32640, b = (rgb[2] * 3968 + extra) / 32640;
+            *out++ = static_cast<uint16_t>(r << 11 | g << 5 | b);
+        }
+    }
+}
+
 bool Content::Decode(const std::string& path, uint8_t* pixels) {
     FILE* f = fopen(path.c_str(), "rb");
     if (!f) return false;
@@ -130,17 +145,18 @@ bool Content::Decode(const std::string& path, uint8_t* pixels) {
         return false;
     }
     auto* data = static_cast<uint8_t*>(heap_caps_malloc(size, MALLOC_CAP_SPIRAM));
-    bool ok = data && fread(data, 1, size, f) == static_cast<size_t>(size);
+    auto* rgb = static_cast<uint8_t*>(heap_caps_aligned_alloc(16, kSide * kSide * 3, MALLOC_CAP_SPIRAM));
+    bool ok = data && rgb && fread(data, 1, size, f) == static_cast<size_t>(size);
     fclose(f);
 
     jpeg_dec_handle_t dec = nullptr;
     if (ok) {
         jpeg_dec_config_t cfg = DEFAULT_JPEG_DEC_CONFIG();
-        cfg.output_type = JPEG_PIXEL_FORMAT_RGB565_LE;
+        cfg.output_type = JPEG_PIXEL_FORMAT_RGB888;
         jpeg_dec_io_t io = {};
         io.inbuf = data;
         io.inbuf_len = static_cast<int>(size);
-        io.outbuf = pixels;
+        io.outbuf = rgb;
         jpeg_dec_header_info_t info = {};
         ok = jpeg_dec_open(&cfg, &dec) == JPEG_ERR_OK && jpeg_dec_parse_header(dec, &io, &info) == JPEG_ERR_OK;
         if (ok && (info.width != kSide || info.height != kSide)) {
@@ -150,6 +166,8 @@ bool Content::Decode(const std::string& path, uint8_t* pixels) {
         ok = ok && jpeg_dec_process(dec, &io) == JPEG_ERR_OK;
     }
     if (dec) jpeg_dec_close(dec);
+    if (ok) Dither(rgb, reinterpret_cast<uint16_t*>(pixels), kSide);
+    heap_caps_free(rgb);
     heap_caps_free(data);
     return ok;
 }
