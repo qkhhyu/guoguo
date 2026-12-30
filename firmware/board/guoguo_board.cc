@@ -205,12 +205,12 @@ private:
         cfg.rst_gpio_num = GPIO_NUM_NC;      // 已经和屏幕一起复位过了。交给驱动来做，开机要多等 0.4 秒
         cfg.int_gpio_num = TOUCH_INT_PIN;
         ESP_ERROR_CHECK(esp_lcd_new_panel_io_i2c(i2c_bus_, &io_cfg, &io));
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < 4; i++) {
             if (esp_lcd_touch_new_i2c_cst816s(io, &cfg, &touch) == ESP_OK) return touch;
-            gpio_set_level(TOUCH_RST_PIN, 0);      // 没回应就复位一次再试
+            gpio_set_level(TOUCH_RST_PIN, i < 2);      // 没回应就多问两次，还不行才复位
             vTaskDelay(pdMS_TO_TICKS(10));
             gpio_set_level(TOUCH_RST_PIN, 1);
-            vTaskDelay(pdMS_TO_TICKS(200));
+            vTaskDelay(pdMS_TO_TICKS(i < 2 ? 10 : 200));
         }
         ESP_LOGE(TAG, "Touch controller not found");
         return nullptr;

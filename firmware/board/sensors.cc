@@ -43,7 +43,8 @@ bool Sensors::Read(i2c_master_dev_handle_t dev, uint8_t reg, void* data, size_t 
 
 int Sensors::Word(i2c_master_dev_handle_t dev, uint8_t reg) {
     uint8_t b[2];
-    return Read(dev, reg, b, 2) ? b[0] | b[1] << 8 : -1;
+    for (int i = 0; i < 3; i++) if (Read(dev, reg, b, 2) && (b[0] & b[1]) != 0xFF) return b[0] | b[1] << 8;      // 偶尔会读到全是 1，再问一次
+    return -1;
 }
 
 Sensors::Sensors(i2c_master_bus_handle_t bus) : bus_(bus) {
@@ -77,7 +78,7 @@ Sensors::Sensors(i2c_master_bus_handle_t bus) : bus_(bus) {
     offset_ = time(nullptr) - Uptime();
 
     if (esp_reset_reason() == ESP_RST_DEEPSLEEP) {
-        const int minutes = static_cast<int>((time(nullptr) - before_nap.at) / 60), mah = before_nap.mah - Word(gauge_, 0x10);
+        const int minutes = static_cast<int>((time(nullptr) - before_nap.at) / 60), left = Word(gauge_, 0x10), mah = left < 0 || before_nap.mah < 0 ? 0 : before_nap.mah - left;
         naps = {naps.times + 1, naps.minutes + minutes, naps.mah + mah};
         char s[160];
         snprintf(s, sizeof(s), "Slept %d min, used %d mAh, %d -> %d mV. Since power on: %d naps, %d min, %d mAh", minutes, mah, before_nap.millivolts, Word(gauge_, 0x08), naps.times, naps.minutes, naps.mah);
