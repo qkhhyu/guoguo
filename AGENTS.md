@@ -33,7 +33,8 @@
 2. `node tools/syntax.mjs`，几十秒内只检查我们自己的文件。新加的源文件，要完整编译过一次它才查得到。
 3. `node tools/firmware.mjs`，完整编译但不烧录。第一次约 20 分钟，之后只编改动的部分。电脑内存紧张时会自动减少并行；`JOBS=2` 可以再降。
 4. 改了不碰硬件的函数，运行 `python tools/hosttest.py` 在电脑上对照。
-5. 不能出声时也能查声音：测试用的固件里把功放脚 `AUDIO_CODEC_PA_PIN` 换成 `GPIO_NUM_NC`，喇叭就不响，再看喇叭回采（`InputData` 的第二路）。
+5. 拔掉 USB 只靠电池时，5 分钟没人玩就断电，插回电脑也看不到串口：先碰一下屏幕。插着电脑不会断电。
+6. 不能出声时也能查声音：测试用的固件里把功放脚 `AUDIO_CODEC_PA_PIN` 换成 `GPIO_NUM_NC`，喇叭就不响，再看喇叭回采（`InputData` 的第二路）。
 
 烧录和还原都用 ESP-IDF 自带的 esptool，端口以实际为准：
 
@@ -45,6 +46,8 @@
 ## 加一个应用
 
 新建 `ui/app_xxx.c`，定义一个 `app_def_t`，登记到 `core.c` 的 `APPS`，在 `app_home.c` 加一页，在 `guoguo_board.cc` 的 `open_app` 工具里加名字，再给 `tools/check.mjs` 加检查。
+
+不碰屏幕也在玩的应用，比如讲故事，要填 `busy`，不然 5 分钟后会当成没人玩，睡着了。
 
 要念新句子，直接写在 C 源码里，把新文件名加进 `tools/voice.py` 的 `phrases()`，再运行 `python tools/voice.py` 合成录音。漏了的话 `check.mjs` 会报。
 语音包上限 4 MB，用了 2.72 MB，一分钟约 0.57 MB。
