@@ -19,7 +19,7 @@ main{position:relative;min-height:100%;display:grid;grid-template-columns:minmax
 .dev{position:relative;width:min(428px,88vw);aspect-ratio:1;border-radius:50%;padding:4.2%;background:conic-gradient(from 210deg,#f4f6f8,#aeb6c0,#eef1f4,#8f98a4,#f4f6f8,#b7bfc9,#f4f6f8);box-shadow:0 26px 0 -14px light-dark(#5BA9CE66,#0C113366)}
 .dev::before{content:"";position:absolute;top:-19px;left:50%;width:44px;height:34px;margin-left:-22px;border:8px solid #C4CBD4;border-radius:18px;z-index:-1}
 .dev>div{width:100%;height:100%;border-radius:50%;background:#050505;padding:2.6%}
-canvas{display:block;width:100%;height:100%;border-radius:50%;touch-action:none;cursor:pointer;outline-offset:8px}
+canvas{display:block;width:100%;height:100%;border-radius:50%;touch-action:none;cursor:pointer;outline-offset:8px;transition:filter .4s}
 .panel{position:relative;padding-top:120px}
 h1,h2,button{font-family:"Chiron GoRound TC","PingFang SC","Microsoft YaHei",sans-serif}
 h1{font-size:clamp(32px,4.4vw,46px);font-weight:800;line-height:1.1;margin:0 0 10px}
@@ -46,8 +46,8 @@ small{display:block;font-size:14px;margin-top:22px;max-width:36em}
 <h2>替孩子对它说</h2>
 <div class="row talk" id="talk"></div>
 <h2>大人可以试试</h2>
-<div class="row"><button id="swap">换成小蓝猫</button><button id="bed" aria-pressed="false">到睡觉时间了</button><button id="done" aria-pressed="false">今天玩够了</button><button id="net" aria-pressed="false">断网</button><button id="low" aria-pressed="false">快没电了</button><button id="mute" aria-pressed="false">打开声音</button></div>
-<small>按住它头顶 1.5 秒，答一道乘法题，就能进入家长设置。在相册里按住照片 3 秒，能看到完整的一张。画面、故事、照片和动画都和板子里的一样；对话是预设的，没有接 AI；默认没有声音，打开后由浏览器朗读。</small>
+<div class="row"><button id="swap">换成小蓝猫</button><button id="bed" aria-pressed="false">到睡觉时间了</button><button id="done" aria-pressed="false">今天玩够了</button><button id="net" aria-pressed="false">断网</button><button id="low" aria-pressed="false">快没电了</button><button id="leave">没人玩了</button><button id="mute" aria-pressed="false">打开声音</button></div>
+<small>按住它头顶 1.5 秒，答一道乘法题，就能进入家长设置。在相册里按住照片 3 秒，能看到完整的一张。5 分钟没人玩，它会睡着，屏幕也关掉，碰一下就醒；“没人玩了”是快进到那时候。画面、故事、照片和动画都和板子里的一样；对话是预设的，没有接 AI；默认没有声音，打开后由浏览器朗读。</small>
 </section>
 </main>
 <script>
@@ -89,7 +89,7 @@ function say(text){
   return Promise.race([wait(1500+text.length*420),new Promise(r=>{const u=new SpeechSynthesisUtterance(text);u.lang='zh-CN';u.voice=voice;u.volume=Math.min(1,loud);u.rate=.95;u.pitch=1.35;u.onend=r;u.onerror=()=>read.then(r);if(id===speaking)speechSynthesis.speak(u)})]);
 }
 
-let ex,mood=0,turn=0,bed=false,done=false,kind=0,off=false;
+let ex,mood=0,turn=0,bed=false,done=false,kind=0,off=false,rest=0;
 const NAMES=['小草莓','小蓝猫','小兔子'],MAIN=['#F2505E','#93A9D3','#FF8FA6'],ABOUT=['红红的，甜甜的','脸圆圆的，最爱吃小鱼','耳朵长长的，最爱吃胡萝卜'],who=()=>NAMES[kind],other=()=>(kind+1)%NAMES.length;
 const str=p=>{const m=new Uint8Array(ex.memory.buffer);let e=p;while(m[e])e++;return new TextDecoder().decode(m.subarray(p,e))};
 const setMood=m=>{mood=m;ex.ui_voice(m)};
@@ -122,7 +122,7 @@ async function listen(){
 const bytes=async s=>new Uint8Array(await new Response(new Blob([Uint8Array.from(atob(s),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
 (async()=>{
   const[w,a,f]=await Promise.all([bytes(WASM),bytes(ART),bytes(FONT)]);
-  const env={say:p=>{say(str(p))},sfx:i=>SFX[i]?.(),talk:()=>{if(mood===1){hush();cap.textContent='不聊了。'}else listen()},hang_up:hush,log:p=>console.warn(str(p)),setting:(i,v)=>{if(i===0)loud=v/60;if(i===3)friendChanged(v)},event:()=>{}};
+  const env={say:p=>{say(str(p))},sfx:i=>SFX[i]?.(),talk:()=>{if(mood===1){hush();cap.textContent='不聊了。'}else listen()},hang_up:hush,log:p=>console.warn(str(p)),setting:(i,v)=>{if(i===0)loud=v/60;if(i===3)friendChanged(v)},rest:resting,event:()=>{}};
   ex=(await WebAssembly.instantiate(w,{env,wasi_snapshot_preview1:new Proxy({},{get:(_,k)=>k==='proc_exit'?()=>{throw new Error('界面程序中止')}:()=>0})})).instance.exports;
   ex._initialize?.();
   const put=d=>{const p=ex.ui_alloc(d.length);new Uint8Array(ex.memory.buffer).set(d,p);return p};
@@ -163,6 +163,8 @@ $('swap').onclick=()=>{if(!ex)return;turn++;setMood(0);ex.ui_theme(other());setT
 $('net').onclick=e=>{if(!ex)return;off=!off;flip(e.currentTarget,off);ex.ui_offline(+off);status();cap.textContent=off?'网断了。点一下它，看它怎么说。':'网络恢复了。'};
 $('low').onclick=e=>{if(!ex)return;low=!low;flip(e.currentTarget,low);status();if(!low)say('谢谢你，我吃饱啦！')};
 $('done').onclick=e=>{if(!ex)return;turn++;setMood(0);done=!done;flip(e.currentTarget,done);ex.ui_time_up(+done);if(!done)say('又可以一起玩啦！')};
+function resting(s){if(s===2)cap.textContent=who()+'睡着了。碰一下就醒。';else if(!s&&rest>1)cap.textContent=who()+'醒啦。';rest=s;cv.style.filter=`brightness(${[1,.35,.35,0][s]})`}      // 板子上也是这样调背光
+$('leave').onclick=()=>{if(!ex)return;turn++;setMood(0);for(let i=0;i<400&&rest<2;i++)ex.ui_step(5000)};
 $('mute').onclick=e=>{muted=!muted;flip(e.currentTarget,!muted);e.currentTarget.textContent=muted?'打开声音':'关掉声音';if(muted)try{speechSynthesis.cancel()}catch{}};
 }
 </script>

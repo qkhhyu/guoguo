@@ -14,6 +14,7 @@ typedef enum { KIDS_STORY, KIDS_PHOTO, KIDS_SHOW } kids_media_t;
 typedef enum { KIDS_PLAY, KIDS_PAUSE, KIDS_STOP } kids_cmd_t;
 typedef enum { KIDS_SFX_TAP, KIDS_SFX_SWIPE, KIDS_SFX_POP, KIDS_SFX_STAR, KIDS_SFX_WIN, KIDS_SFX_CURTAIN, KIDS_SFX_SHUTTER } kids_sfx_t;
 typedef enum { KIDS_VOICE_IDLE, KIDS_VOICE_LISTENING, KIDS_VOICE_THINKING, KIDS_VOICE_SPEAKING, KIDS_VOICE_HAPPY } kids_voice_t;
+typedef enum { KIDS_AWAKE, KIDS_DIM, KIDS_ASLEEP, KIDS_OFF } kids_rest_t;      /* 有人玩；好一会儿没人碰了；小伙伴睡着了；可以关屏幕了 */
 typedef enum { KIDS_SET_VOLUME, KIDS_SET_MINUTES, KIDS_SET_BEDTIME, KIDS_SET_THEME, KIDS_SET_BRIGHT, KIDS_SET_TEXT, KIDS_SET_COUNT } kids_setting_t;
 
 /* 宿主（固件或预览程序）要提供的能力 */
@@ -35,6 +36,7 @@ typedef struct {
     void (*wifi_setup)(bool on);                                     /* true：打开玩具的热点来换 Wi-Fi，开好了调用 kids_ui_hotspot；false：不换了 */
     void (*transfer)(bool on);                                       /* 打开或关掉传内容的网页，开好了调用 kids_ui_transfer */
     void (*about)(void);                                             /* 家长想看版本号这些，查好了调用 kids_ui_about */
+    void (*rest)(kids_rest_t state);                                 /* 没人玩了：先把屏幕调暗，到 KIDS_OFF 就关掉，还可以断电。变回 KIDS_AWAKE 是有人来了，请马上点亮 */
     void *(*alloc_big)(size_t bytes);                                /* 放图片用的大块内存，板子上是外部内存。至少按 16 字节对齐。不够就返回 NULL，界面会丢掉几张插画再来要 */
     void (*free_big)(void *);
 } kids_host_t;
@@ -90,9 +92,12 @@ void kids_ui_about(const kids_about_t *info);
 void kids_ui_status(const kids_status_t *st);                   /* 电量、时间、Wi-Fi。每秒告诉界面一次，没变化不会重画 */
 bool kids_ui_theme(const char *id);           /* "strawberry" "cat" "bunny"。会通过 setting 回调请宿主保存 */
 const char *kids_ui_theme_name(void);         /* 小伙伴的中文名，如"小草莓" */
-void kids_ui_offline(bool on);                /* 断网：点小伙伴时改为提议离线玩法 */
+void kids_ui_offline(bool on);                /* 断网：点小伙伴时改为提议离线玩法。正在等它回答时断了，就不等了 */
 void kids_ui_bedtime(bool on);                /* 晚安时间：只留小伙伴和故事 */
 void kids_ui_time_up(bool on);                /* 今天的时间用完了 */
+bool kids_ui_playing(void);                   /* 正在讲故事或者放动画。没人碰屏幕，也算在玩 */
+void kids_ui_in_use(void);                    /* 有别的事正忙着，比如手机在传照片：别调暗，也别睡。每秒告诉界面一次 */
+void kids_ui_woken(void);                     /* 睡觉时断了电，刚被碰醒：小伙伴先笑一笑。在 kids_ui_init 之前调用 */
 
 #ifdef __cplusplus
 }

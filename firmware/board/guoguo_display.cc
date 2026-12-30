@@ -16,12 +16,14 @@
 #include <esp_log.h>
 #include <esp_lvgl_port.h>
 #include <esp_random.h>
+#include <esp_system.h>
 #include <esp_timer.h>
 #include <esp_vfs_fat.h>
 #include <esp_wifi.h>
 #include <ssid_manager.h>
 #include <wifi_manager.h>
 
+#include <algorithm>
 #include <cstring>
 #include <ctime>
 #include <utility>
@@ -64,10 +66,7 @@ GuoguoDisplay::GuoguoDisplay(esp_lcd_panel_io_handle_t io, esp_lcd_panel_handle_
         lvgl_port_touch_cfg_t tc = {};
         tc.disp = lv_display_;
         tc.handle = touch;
-        lv_indev_t* indev = lvgl_port_add_touch(&tc);
-        if (indev) {
-            lv_indev_add_event_cb(indev, [](lv_event_t*) { if (self->on_touch) self->on_touch(); }, LV_EVENT_PRESSED, nullptr);
-        }
+        touch_ = lvgl_port_add_touch(&tc);
     }
 }
 
@@ -99,10 +98,7 @@ kids_host_t GuoguoDisplay::MakeHost() {
         static constexpr int kTone[][3] = {{520, 760, 70}, {600, 900, 90}, {500, 1300, 80}, {880, 1320, 160}, {520, 1050, 420}, {900, 500, 260}, {1500, 700, 50}};
         self->media_->Beep(kTone[id][0], kTone[id][1], kTone[id][2]);
     };
-    h.talk = [] {
-        self->media_->StopPrompt();
-        Application::GetInstance().ToggleChatState();
-    };
+    h.talk = [] { self->Talk(); };
     h.hang_up = [] { self->EndChat(); };
     h.read = [](const char* tale, kids_cmd_t cmd) { self->Play(MediaPlayer::ClipPath(tale), cmd); };
     h.count = [](kids_media_t k) { return k == KIDS_STORY ? self->content_->stories() : k == KIDS_PHOTO ? self->content_->photos() : 0; };
@@ -132,6 +128,13 @@ kids_host_t GuoguoDisplay::MakeHost() {
         Application::GetInstance().Schedule([on] { self->SwitchTransfer(on); });
     };
     h.about = [] { Application::GetInstance().Schedule([] { self->ReportAbout(); }); };
+    h.rest = [](kids_rest_t state) {
+        self->rest_ = state;
+        auto* light = Board::GetInstance().GetBacklight();
+        if (state == KIDS_AWAKE) light->RestoreBrightness();
+        else light->SetBrightness(state == KIDS_OFF ? 0 : std::min<uint8_t>(12, light->brightness()));
+        ESP_LOGI(TAG, "Rest %d", state);
+    };
     h.alloc_big = [](size_t bytes) {      // 界面要内存，先请存着的照片让位
         void* p = Content::Alloc(bytes);
         while (!p && self->content_->Drop()) p = Content::Alloc(bytes);
@@ -169,12 +172,19 @@ void GuoguoDisplay::SetupUI() {
     host = MakeHost();
     lv_rand_set_seed(esp_random());
     const int64_t begin = esp_timer_get_time();
+    const bool woken = esp_reset_reason() == ESP_RST_DEEPSLEEP;
+    if (woken) kids_ui_woken();
     const uint8_t* art = MapPartition("art", "ART2");
     if (!art || !kids_ui_init(&host, art, MapPartition("font", "FNT1"))) {      // 没有字库也能用，只是聊天时不写字
         ESP_LOGE(TAG, "Art does not match this firmware; flash the art partition again");
         lv_obj_set_style_bg_color(lv_screen_active(), lv_color_hex(0x7A1020), 0);
         lv_obj_set_style_bg_opa(lv_screen_active(), LV_OPA_COVER, 0);
+        Board::GetInstance().GetBacklight()->RestoreBrightness();
         return;
+    }
+    if (woken && touch_) {      // 碰醒它的手指可能还没抬起来，这一下不算点了画面
+        lv_indev_wait_release(touch_);
+        lv_indev_read(touch_);
     }
     for (int i = 0; i < KIDS_SET_COUNT; i++) kids_ui_set(static_cast<kids_setting_t>(i), settings_[i]);
     second_at_ = lv_tick_get();
@@ -187,9 +197,14 @@ void GuoguoDisplay::SetupUI() {
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
 }
 
+static bool Joining(DeviceState s) { return s == kDeviceStateStarting || s == kDeviceStateActivating; }      // 刚开机，正在连网
 static bool ForAdults(DeviceState s) { return s == kDeviceStateWifiConfiguring || s == kDeviceStateActivating || s == kDeviceStateUpgrading || s == kDeviceStateAudioTesting; }
 
 void GuoguoDisplay::Tick() {
+    if (!lit_) {      // 第一次来时，第一幅画已经画好了。这时才点亮，免得看到一屏花点
+        lit_ = true;
+        Board::GetInstance().GetBacklight()->RestoreBrightness();
+    }
     auto& app = Application::GetInstance();
     const DeviceState state = app.GetDeviceState();
     kids_voice_t voice = KIDS_VOICE_IDLE;
@@ -206,6 +221,13 @@ void GuoguoDisplay::Tick() {
     // 挂断时服务器正要回答，这句回答会晚到一步。小智以为又在说话，其实没有声音，也没人来结束它
     if (state == kDeviceStateSpeaking && last_state_ == kDeviceStateIdle) EndChat();
     last_state_ = state;
+    if (asked_ < 0 && state == kDeviceStateIdle) {      // 连上网了
+        asked_ = 2000 / kTickMs;
+        app.ToggleChatState();
+    }
+    if (asked_ != 0 && Joining(state)) voice = KIDS_VOICE_THINKING;
+    else if (asked_ > 0 && state == kDeviceStateIdle) asked_--, voice = KIDS_VOICE_THINKING;
+    else asked_ = 0;
     if (ending_ticks_ > 0) {
         ending_ticks_ = state == kDeviceStateIdle ? 0 : ending_ticks_ - 1;
         voice = KIDS_VOICE_IDLE;
@@ -268,11 +290,21 @@ void GuoguoDisplay::Tick() {
     }
 }
 
+// 刚开机还没连上网时先记着，屏幕上是“等我一下……”，一连上就开始听。等不到的话，见 ReportStatus
+void GuoguoDisplay::Talk() {
+    auto& app = Application::GetInstance();
+    media_->StopPrompt();
+    if (Joining(app.GetDeviceState())) asked_ = -1;
+    else app.ToggleChatState();
+}
+
 // 小智没有现成的“挂断”：说话时要先打断，回到听的状态才能挂。正在连接时它会占着主任务，等连上了再挂
 void GuoguoDisplay::EndChat() {
     auto& app = Application::GetInstance();
     voice_ = KIDS_VOICE_IDLE;
-    if (ending_ticks_ > 0 || app.GetDeviceState() == kDeviceStateIdle) return;
+    asked_ = 0;
+    const DeviceState now = app.GetDeviceState();
+    if (ending_ticks_ > 0 || now == kDeviceStateIdle || Joining(now)) return;
     ending_ticks_ = 15 * 1000 / kTickMs;
     app.Schedule([] {
         auto& app = Application::GetInstance();
@@ -316,7 +348,7 @@ void GuoguoDisplay::EverySecond() {
         if (codec_->input_enabled()) ESP_LOGI(TAG, "%s: mic peak %d, speaker loopback peak %d, human voice %d%%, paused %d times", !chatting ? "Waiting" : state == kDeviceStateListening ? "Listening" : "Speaking", mic, ref, chatting ? voice_ticks_ * 100 / ticks_ : 0, pauses);
         ticks_ = voice_ticks_ = 0;
     }
-    if (seconds_ % 60 == 0) ESP_LOGI(TAG, "PSRAM free %u KB (lowest %u KB)", static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM) / 1024));
+    if (seconds_ % 60 == 0) ESP_LOGI(TAG, "PSRAM free %u KB (lowest %u KB). %s", static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM) / 1024), sensors_.nap().c_str());
 
     sensors_.EverySecond();
     const time_t now = time(nullptr);
@@ -335,10 +367,15 @@ void GuoguoDisplay::EverySecond() {
     }
     unsaved_ = 0;
 
-    if (transfer_wanted_) {
-        if (on_touch) on_touch();                                                 // 传文件时别暗下去
-        if (transfer_->running() && transfer_->idle_seconds() > 10 * 60) kids_ui_open("home");      // 忘了退出
-    }
+    if (transfer_wanted_ || state == kDeviceStateUpgrading) kids_ui_in_use();
+    if (transfer_wanted_ && transfer_->running() && transfer_->idle_seconds() > 10 * 60) kids_ui_open("home");      // 忘了退出
+    if (MayPowerDown() && on_power_down) on_power_down();
+}
+
+bool GuoguoDisplay::MayPowerDown() const {
+    const DeviceState s = Application::GetInstance().GetDeviceState();
+    const bool busy = transfer_wanted_ || s == kDeviceStateUpgrading || s == kDeviceStateConnecting || s == kDeviceStateListening || s == kDeviceStateSpeaking;
+    return rest_ == KIDS_OFF && sensors_.on_battery() && !busy;
 }
 
 void GuoguoDisplay::CountTime(bool clock_ok, const struct tm& t) {
@@ -354,7 +391,7 @@ void GuoguoDisplay::CountTime(bool clock_ok, const struct tm& t) {
         SaveInt("used", used_seconds_);
     }
     const bool adult = strcmp(kids_ui_current(), "parent") == 0;
-    const bool active = !adult && (media_->story_playing() || voice_ != KIDS_VOICE_IDLE || lv_display_get_inactive_time(lv_display_) < 60 * 1000);
+    const bool active = !adult && (kids_ui_playing() || voice_ != KIDS_VOICE_IDLE || lv_display_get_inactive_time(lv_display_) < 60 * 1000);
     if (active && ++used_seconds_ % 300 == 0 && day_known_) SaveInt("used", used_seconds_);
     if (voice_ != KIDS_VOICE_IDLE) return;      // 话说到一半不打断
     kids_ui_time_up(used_seconds_ >= settings_[KIDS_SET_MINUTES] * 60);
@@ -373,9 +410,11 @@ void GuoguoDisplay::ReportStatus(bool clock_ok, const struct tm& t) {
         st.signal = rssi >= -62 ? 3 : rssi >= -74 ? 2 : 1;
         strlcpy(st.ssid, wifi.GetSsid().c_str(), sizeof(st.ssid));
     }
-    // 连着 Wi-Fi 但还没和服务器说上话，也不能聊天，孩子点小伙伴时要告诉他
+    // 连着 Wi-Fi 但还没和服务器说上话，也不能聊天，孩子点小伙伴时要告诉他。
+    // 存过 Wi-Fi 的话，刚开机的 20 秒先不说，多半马上就能连上：这时点它，会请孩子等一下
     const DeviceState state = Application::GetInstance().GetDeviceState();
-    kids_ui_offline(st.signal == 0 || state == kDeviceStateStarting || ForAdults(state));
+    const bool soon = Joining(state) && esp_timer_get_time() < 20 * 1000000 && !SsidManager::GetInstance().GetSsidList().empty();
+    kids_ui_offline(!soon && (st.signal == 0 || state == kDeviceStateStarting || ForAdults(state)));
     kids_ui_status(&st);
 }
 
@@ -439,8 +478,17 @@ void GuoguoDisplay::CloseHotspot() {
 // 大人开了热点又走开了：三分钟没有手机连上来就收起来，不然玩具一直没有网
 void GuoguoDisplay::WatchHotspot() {
     wifi_sta_list_t phones = {};
-    if (!WifiManager::GetInstance().IsConfigMode() || (esp_wifi_ap_get_sta_list(&phones) == ESP_OK && phones.num > 0)) hotspot_seconds_ = 0;
+    const bool open = WifiManager::GetInstance().IsConfigMode(), used = open && esp_wifi_ap_get_sta_list(&phones) == ESP_OK && phones.num > 0;
+    if (used) kids_ui_in_use();
+    if (!open || used) hotspot_seconds_ = 0;
     else if (++hotspot_seconds_ == 180) CloseHotspot();
+}
+
+void GuoguoDisplay::SaveNow() {
+    if (!day_known_) return;
+    Settings s("guoguo", true);
+    s.SetInt("used", used_seconds_);
+    s.SetInt("day", used_day_);
 }
 
 void GuoguoDisplay::SaveInt(const char* key, int value) {

@@ -2,7 +2,10 @@
 #include "application.h"
 #include "settings.h"
 
+#include <driver/usb_serial_jtag.h>
+#include <esp_attr.h>
 #include <esp_log.h>
+#include <esp_system.h>
 #include <esp_timer.h>
 #include <sys/time.h>
 
@@ -15,6 +18,10 @@
 static constexpr uint8_t kGauge = 0x55, kClock = 0x51, kMotion = 0x6B;
 static constexpr int kTimeout = 50;
 static constexpr int64_t kSince2025 = 1735689600;      // 比这还早的时间肯定不对
+
+// 断电睡觉时也留着：这一觉开始时的样子；打开电源以来一共睡了几次、多久、用了多少电。半夜被碰醒过，也能算清楚
+static RTC_DATA_ATTR struct { int64_t at; int mah, millivolts; } before_nap;
+static RTC_DATA_ATTR struct { int times, minutes, mah; } naps;
 
 static int64_t Uptime() { return esp_timer_get_time() / 1000000; }
 
@@ -62,19 +69,36 @@ Sensors::Sensors(i2c_master_bus_handle_t bus) : bus_(bus) {
     if (Read(clock_, 0x00, &control, 1) && Read(clock_, 0x04, bcd, sizeof(bcd))) {
         const int64_t utc = ToSeconds(bcd);
         ESP_LOGI(TAG, "Clock: control 0x%02x, %s", control, utc < 0 ? "not set yet" : "running");
-        if (utc >= kSince2025 && time(nullptr) < kSince2025) {
+        if (utc >= kSince2025) {      // 断电睡觉时系统自己的钟走不准，也以它为准
             const timeval tv = {static_cast<time_t>(utc), 0};
             settimeofday(&tv, nullptr);
         }
     }
     offset_ = time(nullptr) - Uptime();
+
+    if (esp_reset_reason() == ESP_RST_DEEPSLEEP) {
+        const int minutes = static_cast<int>((time(nullptr) - before_nap.at) / 60), mah = before_nap.mah - Word(gauge_, 0x10);
+        naps = {naps.times + 1, naps.minutes + minutes, naps.mah + mah};
+        char s[160];
+        snprintf(s, sizeof(s), "Slept %d min, used %d mAh, %d -> %d mV. Since power on: %d naps, %d min, %d mAh", minutes, mah, before_nap.millivolts, Word(gauge_, 0x08), naps.times, naps.minutes, naps.mah);
+        nap_ = s;
+        ESP_LOGI(TAG, "%s", s);
+    }
 }
+
+void Sensors::BeforeNap() { before_nap = {time(nullptr), Word(gauge_, 0x10), Word(gauge_, 0x08)}; }
+
+// 板子没有哪个脚看得到充电线，只能看电流：插着线时用的是线的电，电池不放电。
+// 线的电不够用时电池也会帮忙，看起来像没插线，所以连着电脑就一定不算
+bool Sensors::on_battery() const { return draining_ >= 3 && !usb_serial_jtag_is_connected(); }
 
 void Sensors::ReadBattery() {
     const int gauge = Word(gauge_, 0x2C), millivolts = Word(gauge_, 0x08), current = Word(gauge_, 0x0C);
     if (gauge < 0 || millivolts < 0 || current < 0) return;      // 偶尔没读到就沿用上次的
     battery_ = Percent(gauge, millivolts);
-    charging_ = static_cast<int16_t>(current) > 15;
+    const int milliamps = static_cast<int16_t>(current);
+    charging_ = milliamps > 15;
+    draining_ = milliamps < -15 ? draining_ + 1 : 0;
 }
 
 void Sensors::EverySecond() {

@@ -94,6 +94,8 @@ static void story_close(void)
     held = false;
 }
 
+static bool story_busy(void) { return view && playing; }
+
 void story_progress(int permille)
 {
     if (view) lv_obj_set_x(shade, MID - (MOON + 2) / 2 - (MOON + 4) * LV_CLAMP(0, permille, 1000) / 1000);
@@ -118,4 +120,4 @@ void story_ended(void)
     lv_timer_set_repeat_count(t, 1);
 }
 
-const app_def_t APP_STORY = {.name = "story", .color = SKY, .home_button = true, .open = story_open, .pause = story_pause, .resume = story_resume, .close = story_close};
+const app_def_t APP_STORY = {.name = "story", .color = SKY, .home_button = true, .open = story_open, .pause = story_pause, .resume = story_resume, .close = story_close, .busy = story_busy};

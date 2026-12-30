@@ -38,14 +38,16 @@ class GuoguoDisplay : public Display {
 public:
     GuoguoDisplay(esp_lcd_panel_io_handle_t io, esp_lcd_panel_handle_t panel, esp_lcd_touch_handle_t touch, Sensors& sensors);
 
-    std::function<void()> on_touch;          // 有人碰屏幕，用来唤醒背光
     std::function<void()> on_wifi_setup;     // 家长要换 Wi-Fi，请打开玩具的热点
+    std::function<void()> on_power_down;     // 没人玩，可以断电了
 
     // 孩子在对话里要求打开应用。先让小伙伴把话说完，再切过去并结束对话。
     void OpenAfterTalking(const std::string& app);
     bool SetFriend(const std::string& theme);
     void GoHome();
     void ExpectHotspot();                    // 接下来热点打开时，要在屏幕上告诉大人怎么连
+    bool MayPowerDown() const;               // 屏幕因为没人玩关着，又只靠电池，也没在忙别的
+    void SaveNow();                          // 断电前，把今天玩了多久存好
 
     // 小智调用的接口
     void SetupUI() override;
@@ -63,6 +65,7 @@ private:
     void Unlock() override;
     void Tick();               // 每 50 毫秒：把小智的状态翻译成小伙伴的表情
     void EverySecond();        // 断网、晚安时间、每天玩多久、电量
+    void Talk();               // 孩子点了小伙伴
     void EndChat();            // 不聊了，马上挂断。在界面任务里调用
     void WatchChat(bool someone_speaking);      // 聊完了没人挂断，就自己挂断
     void CountTime(bool clock_ok, const struct tm& now);
@@ -77,7 +80,9 @@ private:
     kids_host_t MakeHost();
 
     lv_display_t* lv_display_ = nullptr;
-    bool ready_ = false;
+    lv_indev_t* touch_ = nullptr;
+    bool ready_ = false, lit_ = false;
+    kids_rest_t rest_ = KIDS_AWAKE;
     GuoguoCodec* codec_ = nullptr;
     std::unique_ptr<Content> content_;
     std::unique_ptr<MediaPlayer> media_;
@@ -89,6 +94,7 @@ private:
     kids_voice_t voice_ = KIDS_VOICE_IDLE;
     DeviceState last_state_ = kDeviceStateUnknown;
     int ending_ticks_ = 0;     // 正在挂断，小智的状态还没跟上。最多等这么久
+    int asked_ = 0;            // 孩子想聊天，可是刚开机还没连上网：-1 在等；连上后请小智开始听，它跟上之前最多再等这么久
     ChatWatch watch_;
     bool understood_ = false;  // 这一秒里听懂了一句
     int happy_ticks_ = 0, ticks_ = 0, voice_ticks_ = 0, seconds_ = 0;

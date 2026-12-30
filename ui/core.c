@@ -225,6 +225,8 @@ void ui_hang_up(void)
     kids_ui_voice(KIDS_VOICE_IDLE);
 }
 
+void ui_tell_offline(void) { talk_tell("我现在连不上网，不能聊天。往左滑，听故事、玩游戏都可以"); }
+
 /* ---------- 应用切换 ---------- */
 void ui_not_for_kids(void)
 {
@@ -238,6 +240,8 @@ typedef enum { NOTE_TEXT, NOTE_CODE, NOTE_HOTSPOT } note_kind_t;
 static char note[240];
 static note_kind_t note_kind;
 static bool note_waiting;
+
+bool ui_for_adults(void) { return cur == &APP_PARENT || notice; }
 
 static void notice_close(void)
 {
@@ -279,7 +283,7 @@ static void notice_request(note_kind_t kind, const char *text)
 {
     lv_strlcpy(note, text, sizeof(note));
     note_kind = kind;
-    if ((cur == &APP_HOME || cur == &APP_PARENT) && !iris) notice_show();
+    if ((cur == &APP_HOME || cur == &APP_PARENT) && !iris && !ui_asleep()) notice_show();
     else note_waiting = true;
 }
 
@@ -295,12 +299,15 @@ static void app_switch(void)
     cur->open(root);
     if (cur->home_button) ui_add_home_button(root);
     if (S.voice != KIDS_VOICE_IDLE && cur != &APP_HOME) visit_start();      /* 刚点开应用就喊它 */
-    if ((cur == &APP_HOME || cur == &APP_PARENT) && note_waiting) notice_show();
+    if (ui_asleep()) {      /* 睡着时收起来，醒了再显示 */
+        note_waiting |= notice != NULL;
+        notice_close();
+    } else if ((cur == &APP_HOME || cur == &APP_PARENT) && note_waiting) notice_show();
 }
 
 void ui_go(const app_def_t *app)
 {
-    if (iris) { next = app; return; }
+    if (iris) { next = app == target ? NULL : app; return; }      /* 正要换过去的就是它，不用再换一次 */
     target = app;
     ui_iris(app->color ? app->color : T->main, app_switch);
 }
@@ -316,6 +323,7 @@ bool kids_ui_init(const kids_host_t *host, const void *art_bin, const void *font
     lv_obj_remove_flag(lv_screen_active(), LV_OBJ_FLAG_SCROLLABLE);
     target = &APP_HOME;
     app_switch();
+    rest_start();
     return true;
 }
 
@@ -325,6 +333,7 @@ bool kids_ui_open(const char *app)
         if (APPS[i] == &APP_PARENT || strcmp(APPS[i]->name, app) != 0) continue;   /* 家长设置不能用语音打开 */
         if (S.time_up && APPS[i] != &APP_HOME) return false;
         if (S.bedtime && APPS[i] != &APP_HOME && APPS[i] != &APP_STORY) return false;
+        rest_wake();
         ui_go(APPS[i]);
         ui_hang_up();
         return true;
@@ -333,12 +342,14 @@ bool kids_ui_open(const char *app)
 }
 
 const char *kids_ui_current(void) { return cur->name; }
+bool kids_ui_playing(void) { return cur->busy && cur->busy(); }
 
 void kids_ui_voice(kids_voice_t state)
 {
     const bool before = S.voice != KIDS_VOICE_IDLE, now = state != KIDS_VOICE_IDLE;
     S.voice = state;
     if (now && !before) talk_start();
+    if (now && rest_wake()) ui_go(&APP_HOME);
     if (state != KIDS_VOICE_SPEAKING && state != KIDS_VOICE_LISTENING) S.level = 0;
     if (cur == &APP_HOME) {
         if (now) home_show_friend();
@@ -371,6 +382,10 @@ void kids_ui_offline(bool on)
     if (S.offline == on) return;
     S.offline = on;
     if (cur == &APP_PARENT) parent_status();
+    if (on && S.voice == KIDS_VOICE_THINKING) {
+        ui_hang_up();
+        if (cur == &APP_HOME) ui_tell_offline();
+    }
 }
 
 void kids_ui_notice(const char *text)
@@ -390,7 +405,7 @@ void kids_ui_status(const kids_status_t *st)
     static int warned = 100;      /* 上次提醒时是哪一档。每掉一档说一次，不反复催 */
     const int step = st->battery > 5 ? LOW_BATTERY : 5;
     if (st->battery < 0 || st->battery > LOW_BATTERY || st->charging) warned = 100;
-    else if (S.voice == KIDS_VOICE_IDLE && step < warned) {
+    else if (S.voice == KIDS_VOICE_IDLE && !ui_asleep() && step < warned) {
         warned = step;
         H->say("我肚子饿啦，请大人给我充电吧");
     }

@@ -7,7 +7,7 @@ export async function boot(seed = 7) {
   const log = [];
   let ex;
   const str = (p) => { const m = new Uint8Array(ex.memory.buffer); let e = p; while (m[e]) e++; return new TextDecoder().decode(m.subarray(p, e)); };
-  const env = { say: (p) => log.push(['say', str(p)]), sfx: (i) => log.push(['sfx', i]), talk: () => log.push(['talk']), hang_up: () => log.push(['hang_up']), log: (p) => log.push(['log', str(p).trim()]), setting: (i, v) => log.push(['setting', i, v]), event: (p, v) => log.push([str(p), v]) };
+  const env = { say: (p) => log.push(['say', str(p)]), sfx: (i) => log.push(['sfx', i]), talk: () => log.push(['talk']), hang_up: () => log.push(['hang_up']), log: (p) => log.push(['log', str(p).trim()]), setting: (i, v) => log.push(['setting', i, v]), rest: (s) => log.push(['rest', s]), event: (p, v) => log.push([str(p), v]) };
   const wasi = new Proxy({}, { get: (_, k) => (...a) => { if (k === 'proc_exit') throw new Error('界面程序中止 ' + a[0]); return 0; } });
   ({ instance: { exports: ex } } = await WebAssembly.instantiate(readFileSync(new URL('build/ui.wasm', root)), { env, wasi_snapshot_preview1: wasi }));
   ex._initialize?.();
@@ -20,6 +20,7 @@ export async function boot(seed = 7) {
     app: () => str(ex.ui_current()), texts: () => str(ex.ui_texts()),
     heard: (s) => ex.ui_heard(pass(s)), says: (s) => ex.ui_says(pass(s)),
     run(ms) { const px = []; for (let t = 0; t < ms; t += 33) px.push(ex.ui_step(33)); return px; },
+    skip(s) { let px = 0; for (let t = 0; t < s; t++) px += ex.ui_step(1000); return px; },      // 快进几秒，画面只画最后的样子
     tap(x, y, ms = 60) { ex.ui_touch(x, y, 1); this.run(ms); ex.ui_touch(x, y, 0); this.run(66); },
     swipe(dx, y = 180, ms = 160) { const n = Math.ceil(ms / 33), x0 = 180 - dx / 2; for (let i = 0; i <= n; i++) { ex.ui_touch(Math.round(x0 + dx * i / n), y, 1); this.run(33); } ex.ui_touch(x0 + dx, y, 0); this.run(500); },
     rgb() {

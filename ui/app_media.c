@@ -139,8 +139,9 @@ static void show_pause(void)
     held = true;
 }
 static void show_resume(void) { if (held) play(true); held = false; }
+static bool show_busy(void) { return playing && lv_display_get_inactive_time(NULL) < 10 * 60 * 1000; }      /* 一个接一个放不完，十分钟没人碰就当没人在看 */
 static void show_close(void) { media_play(KIDS_SHOW, show_i, KIDS_STOP); playing = held = false; }
 
 void show_ended(void) { if (open_) drop_curtain(1); }
 
-const app_def_t APP_SHOW = {.name = "show", .color = 0x8C1D29, .home_button = true, .open = show_open, .pause = show_pause, .resume = show_resume, .close = show_close};
+const app_def_t APP_SHOW = {.name = "show", .color = 0x8C1D29, .home_button = true, .open = show_open, .pause = show_pause, .resume = show_resume, .close = show_close, .busy = show_busy};

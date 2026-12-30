@@ -7,8 +7,7 @@ static const app_def_t *const APP[P_COUNT] = {NULL, &APP_STORY, &APP_GARDEN, &AP
 
 static lv_obj_t *pager, *dots[P_COUNT], *low;
 static int last;      /* 从应用回来时停在原来那一页 */
-
-static int page_count(void) { return S.time_up ? 1 : S.bedtime ? 2 : P_COUNT; }
+static int pages;
 
 static void twinkle(void *o, int32_t v) { lv_obj_set_style_opa(o, v, 0); }
 
@@ -65,18 +64,16 @@ static void build(lv_obj_t *page, int i)
 
 static void mark(int index)
 {
-    const int n = page_count();
     for (int i = 0; i < P_COUNT; i++) {
-        ui_show(dots[i], n > 1 && i < n);
-        const int a = 90 + (n - 1 - 2 * i) * 4, d = i == index ? 15 : 9;
+        ui_show(dots[i], pages > 1 && i < pages);
+        const int a = 90 + (pages - 1 - 2 * i) * 4, d = i == index ? 15 : 9;
         ui_center(dots[i], MID + 164 * lv_trigo_cos(a) / 32768, MID + 164 * lv_trigo_sin(a) / 32768, d, d);
     }
 }
 
 void home_dots(bool on)      /* 小白板挂出来时，会盖住这几个圆点的地方 */
 {
-    const int n = page_count();
-    for (int i = 0; i < P_COUNT; i++) if (dots[i]) ui_show(dots[i], on && n > 1 && i < n);
+    for (int i = 0; i < P_COUNT; i++) if (dots[i]) ui_show(dots[i], on && pages > 1 && i < pages);
 }
 
 static void settle(int i)
@@ -93,7 +90,7 @@ static void tap(int i, lv_point_t p)
     if (i != P_FRIEND) { ui_go(APP[i]); return; }
     friend_giggle(p);
     if (S.time_up) talk_tell("我困啦，明天再来找我玩吧");
-    else if (S.offline) talk_tell("我现在连不上网，不能聊天。往左滑，听故事、玩游戏都可以");
+    else if (S.offline) ui_tell_offline();
     else H->talk();
 }
 
@@ -107,8 +104,9 @@ static void hold(int i, lv_point_t p)
 
 static void home_open(lv_obj_t *root)
 {
-    if (last >= page_count() || S.voice != KIDS_VOICE_IDLE) last = P_FRIEND;      /* 换小伙伴时可能正聊着 */
-    const pager_def_t def = {.count = page_count(), .build = build, .settle = settle, .tap = tap, .hold = hold, .hold_ms = 1500};
+    pages = S.time_up || ui_asleep() ? 1 : S.bedtime ? 2 : P_COUNT;
+    if (last >= pages || S.voice != KIDS_VOICE_IDLE) last = P_FRIEND;      /* 换小伙伴时可能正聊着 */
+    const pager_def_t def = {.count = pages, .build = build, .settle = settle, .tap = tap, .hold = hold, .hold_ms = 1500};
     for (int i = 0; i < P_COUNT; i++) dots[i] = NULL;      /* 小伙伴一创建就会来问圆点，这时还没有 */
     pager = pager_create(root, &def, last);
     for (int i = 0; i < P_COUNT; i++) dots[i] = ui_dot(root, 0, 0, 9, 9, 0xFFFFFF);

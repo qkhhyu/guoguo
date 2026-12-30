@@ -14,6 +14,7 @@ typedef struct {
     void (*pause)(void);            /* 有人喊小伙伴时调用，可为空 */
     void (*resume)(void);           /* 聊完了，接着刚才的继续，可为空 */
     void (*close)(void);            /* 可为空 */
+    bool (*busy)(void);             /* 不碰屏幕也在玩，比如正在讲故事：返回 true 就不会睡觉。可为空 */
 } app_def_t;
 
 extern const app_def_t APP_HOME, APP_STORY, APP_GARDEN, APP_GAME, APP_ALBUM, APP_SHOW, APP_PARENT;
@@ -27,12 +28,15 @@ extern const kids_host_t *H;
 
 typedef struct {
     bool bedtime, time_up, offline;
+    kids_rest_t rest;
+    bool woken;                     /* 刚睡醒，还没人接着玩 */
     kids_voice_t voice;
     int level;
     int set[KIDS_SET_COUNT];
     kids_status_t st;
 } ui_state_t;
 extern ui_state_t S;
+static inline bool ui_asleep(void) { return S.rest >= KIDS_ASLEEP; }
 
 /* 图片 */
 bool art_bind(const void *pack);                    /* 图包和程序对不上时返回 false */
@@ -70,7 +74,9 @@ void ui_add_home_button(lv_obj_t *parent);   /* 屏幕下方探头的小伙伴�
 lv_obj_t *ui_add_friend_button(lv_obj_t *parent, lv_event_cb_t clicked);      /* 同上，点了做别的 */
 void ui_full_screen(bool on);                /* 画面要铺满：小伙伴待几秒就自己躲到屏幕下面。孩子点一下屏幕时再调用一次，它又回来待几秒。false：一直在 */
 void ui_hang_up(void);                       /* 不聊了。没在聊就什么也不做 */
+void ui_tell_offline(void);                  /* 说连不上网，提议离线玩法 */
 void ui_not_for_kids(void);                  /* 孩子闯进大人的地方：哄他回桌面 */
+bool ui_for_adults(void);                    /* 屏幕上是给大人看的：家长设置，或者提示卡 */
 lv_obj_t *ui_qr(lv_obj_t *parent, int cx, int cy, int size, const char *text);      /* 二维码，边长不超过 size */
 
 /* 横滑页面：一次只创建当前页和相邻页 */
@@ -135,6 +141,10 @@ void talk_heard(const char *text);              /* 听到孩子说了什么 */
 void talk_says(const char *text);               /* 正在说哪一句 */
 void talk_tell(const char *text);               /* 没在聊天也想说一句：念出来，也写出来 */
 bool board_tick(board_t *b, lv_obj_t *parent, bool top);      /* 隔几十毫秒调用一次。top：挂在屏幕上面。返回现在有没有挂着 */
+
+/* 没人玩就睡觉 */
+void rest_start(void);
+bool rest_wake(void);                           /* 有人来了。返回刚才是不是睡着的，是的话要重新打开桌面，换成醒着的样子 */
 
 /* 给大人看的提示卡，画在 card 上 */
 void parent_activation_card(lv_obj_t *card, const char *code);

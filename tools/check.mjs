@@ -348,6 +348,62 @@ const qr = (ui) => { const f = ui.rgb(), px = new Uint8ClampedArray(360 * 360 * 
   sheet(dir + '4-night-battery.png', shots);
 }
 
+// ---------- 4c. 没人玩就睡觉 ----------
+{
+  const ui = await boot(), shots = [], snap = () => shots.push(ui.rgb()), talks = () => count(ui, 'talk'), near = (a, b) => Math.abs(a - b) <= 2;
+  const rest = () => ui.log.filter(l => l[0] === 'rest').at(-1)?.[1] ?? 0;      // 0 醒着，1 调暗，2 睡着，3 关屏幕
+  const until = (s) => { let t = 0; for (; rest() < s && t < 1500; t++) ui.skip(1); return t; };      // 过了几秒才到这一步
+  const poke = () => { ui.tap(180, 200); ui.run(700); };
+  ui.run(100);
+  const dim = until(1); ui.tap(180, 200); ui.run(100);
+  ok('90 秒没人碰就调暗；碰一下变亮，这一下照常有用', near(dim, 90) && rest() === 0 && talks() === 1, `${dim} 秒`);
+  const sleep = until(2); ui.run(700); snap(); const off = until(3);
+  ok('5 分钟没人玩就睡着，再过几秒关屏幕', near(sleep, 300) && near(off, 7), `${sleep} 秒，${off} 秒`);
+  ok('屏幕关着的时候什么也不画', ui.skip(600) === 0);
+  ui.ex.ui_touch(180, 200, 1); ui.run(66); const quick = rest() === 0; ui.run(600); snap(); ui.ex.ui_touch(180, 200, 0); ui.run(1500); snap();
+  ok('碰一下就醒，这一下不算点了小伙伴', quick && talks() === 1 && ui.app() === 'home');
+  const again = until(2); ui.run(700); snap();
+  ok('碰醒了却没人接着玩，1 分钟就睡回去', near(again, 58), `${again} 秒`);
+  poke(); ui.run(600); ui.tap(180, 200); until(2); ui.run(100); ui.tap(180, 200); ui.run(500); snap();
+  ok('正要睡着时碰它，马上醒过来', rest() === 0);
+  ui.run(600); const n0 = talks(); ui.tap(180, 200); const played = until(2);
+  ok('醒来接着玩了，就还是 5 分钟', talks() === n0 + 1 && near(played, 300), `${played} 秒`);
+
+  poke(); ui.ex.ui_open(1); ui.run(1000); ui.skip(60); ui.tap(180, 150); const told = until(1); until(2); ui.run(700);
+  ok('讲故事时不调暗，讲完才开始算；睡着就回到桌面', near(told, 114) && ui.app() === 'home', `${told} 秒`);
+  poke(); ui.ex.ui_open(4); ui.run(1000); const show = until(1), end = until(2);
+  ok('放动画时不调暗，可是十分钟没人碰，就当没人在看', near(show, 689) && near(end, 210), `${show} 秒，${end} 秒`);
+  poke(); ui.ex.ui_voice(1); ui.skip(400); const chat = rest(); ui.ex.ui_voice(0); ui.run(300);
+  for (let i = 0; i < 400; i++) { ui.ex.ui_in_use(); ui.skip(1); }
+  ok('聊着天、手机传着照片，都不会睡', chat === 0 && rest() === 0);
+  until(3); ui.ex.ui_voice(2); ui.run(700); snap();
+  ok('屏幕关着也能喊醒', rest() === 0 && ui.texts().includes('等我一下'));
+  const t0 = talks(); ui.ex.ui_offline(1); ui.run(400); snap();
+  ok('等着它回答时断网了，就不等了，告诉孩子', count(ui, 'hang_up') === 1 && ui.said().at(-1).includes('连不上网') && talks() === t0);
+  ui.ex.ui_offline(0); ui.run(9000);
+
+  enter(ui); open(ui, '内容'); ui.run(1500); const adult = until(2); ui.run(700);
+  ok('家长设置忘了关，十分钟后也去睡觉，传内容的网页跟着关掉', near(adult, 599) && ui.app() === 'home' && ui.log.filter(l => l[0] === 'transfer').at(-1)[1] === 0, `${adult} 秒`);
+  poke(); ui.ex.ui_code(1); ui.run(100); const code = until(2); ui.run(700); const hid = !ui.texts().includes('580316'); poke(); snap();
+  ok('等大人来激活时多等一会儿；睡着就收起来，醒了还在', near(code, 600) && hid && ui.texts().includes('580316'), `${code} 秒`);
+  ui.ex.ui_code(0); ui.tap(180, 200); until(3); ui.ex.ui_code(1); ui.ex.ui_status(9, 0, 600, 3); ui.skip(5);
+  const hush = !ui.texts().includes('580316') && !ui.said().some(s => s.includes('肚子饿')) && rest() === 3; poke(); ui.run(1000);
+  ok('睡着时不亮屏、不说话，醒了再告诉大人', hush && ui.texts().includes('580316') && ui.said().at(-1).includes('肚子饿'));
+  ui.ex.ui_code(0); ui.ex.ui_status(82, 0, 600, 3); ui.run(1100);
+
+  ui.ex.ui_bedtime(1); ui.run(900); ui.tap(180, 200); const late = until(2); poke(); snap();
+  ui.ex.ui_bedtime(0); ui.run(900); ui.ex.ui_time_up(1); ui.run(900); ui.tap(180, 200); const enough = until(2);
+  ok('晚安时间、今天玩够了，1 分钟就睡', near(late, 60) && near(enough, 60), `${late} 秒，${enough} 秒`);
+  until(3); ui.ex.ui_time_up(0); ui.run(900); const dark = rest(); poke(); snap();
+  ok('睡着时过了半夜，不会自己亮起来；醒来又能玩了', dark === 3 && ui.ex.ui_open(1) === 1);
+  ui.run(1000); ui.ex.ui_open(0); ui.run(1000);
+  for (const t of [1, 2]) { ui.ex.ui_theme(t); ui.run(900); until(2); ui.run(700); snap(); poke(); snap(); }
+  const nap = () => { until(3); poke(); ui.run(1500); }; nap(); nap(); const mem = ui.ex.ui_mem_used();
+  for (let i = 0; i < 20; i++) nap();
+  ok('睡睡醒醒 20 次，内存不增长', Math.abs(ui.ex.ui_mem_used() - mem) < 1024, `变化 ${ui.ex.ui_mem_used() - mem} 字节`);
+  sheet(dir + '4-sleep.png', shots);
+}
+
 // ---------- 5. 换角色、断网、给大人看的提示 ----------
 {
   const ui = await boot(), shots = [], snap = () => shots.push(ui.rgb());

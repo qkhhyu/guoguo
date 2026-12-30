@@ -51,6 +51,8 @@ typedef struct {
 
 static friend_t *active;    /* 最近创建的那个，用于响应触摸 */
 
+static bool tired(void) { return S.bedtime || S.time_up || ui_asleep(); }
+
 static void place(friend_t *f, lv_obj_t *o, int dx, int dy, int w, int h) { ui_center(o, f->fx + dx, f->fy + dy, w, h); }
 
 /* 换耳朵的姿势，耳根不动 */
@@ -66,8 +68,8 @@ static void ear_pose(friend_t *f, int i, int pose)
 static void tick(lv_timer_t *tm)
 {
     friend_t *f = lv_timer_get_user_data(tm);
-    f->t++;
-    const bool sleepy = (S.bedtime || S.time_up) && S.voice == KIDS_VOICE_IDLE && !f->giggle;
+    if (f->t++ && S.rest == KIDS_OFF) return;      /* 屏幕关着就不用画了 */
+    const bool sleepy = tired() && S.voice == KIDS_VOICE_IDLE && !f->giggle;
     const bool happy = S.voice == KIDS_VOICE_HAPPY || f->giggle;
     const bool listen = S.voice == KIDS_VOICE_LISTENING, think = S.voice == KIDS_VOICE_THINKING, speak = S.voice == KIDS_VOICE_SPEAKING;
     if (f->giggle) f->giggle--;
@@ -202,7 +204,7 @@ lv_obj_t *friend_create(lv_obj_t *parent)
     friend_t *f = lv_calloc(1, sizeof(*f));
     f->th = T;
     f->root = ui_layer(parent, 0, 0, SCR, SCR);
-    const bool night = S.bedtime || S.time_up, tucked = night && T->night == ART_NONE;
+    const bool night = tired(), tucked = night && T->night == ART_NONE;
     const uint32_t line = night && !tucked ? 0xFFD9B0 : INK;      /* 夜景图的脸是暗的，要用亮线条 */
     f->fx = MID; f->fy = T->face_y; f->ex = 60; f->leaf_y = -18;
     f->zx = tucked ? 108 : 82; f->zy = tucked ? 104 : 44;
@@ -250,6 +252,7 @@ lv_obj_t *friend_create(lv_obj_t *parent)
         lv_obj_set_style_text_color(f->zzz[i], lv_color_hex(0xFFF1D6), 0);
     }
     f->blink_in = 60;
+    if (S.woken) f->giggle = 40;      /* 刚睡醒，先笑一笑 */
     active = f;
     return run(f->root, tick, f);
 }

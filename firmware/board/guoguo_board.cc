@@ -6,7 +6,6 @@
 #include "guoguo_codec.h"
 #include "guoguo_display.h"
 #include "mcp_server.h"
-#include "power_save_timer.h"
 #include "sensors.h"
 #include "st77916_init.h"
 #include "wifi_board.h"
@@ -16,10 +15,12 @@
 #include <esp_check.h>
 #include <esp_lcd_touch_cst816s.h>
 #include <esp_log.h>
+#include <esp_sleep.h>
+#include <esp_system.h>
 #include <esp_timer.h>
+#include <esp_wifi.h>
 #include <wifi_manager.h>
 
-#include <algorithm>
 #include <memory>
 #include <utility>
 
@@ -28,22 +29,16 @@
 class GuoguoBoard : public WifiBoard {
 public:
     GuoguoBoard() : boot_button_(BOOT_BUTTON_GPIO) {
+        ResetScreen();
         InitializeI2c();
         sensors_ = std::make_unique<Sensors>(i2c_bus_);
-        esp_lcd_panel_io_handle_t io = nullptr;
-        esp_lcd_panel_handle_t panel = InitializeLcd(&io);
-        display_ = new GuoguoDisplay(io, panel, InitializeTouch(), *sensors_);
-
-        power_save_timer_ = new PowerSaveTimer(-1, 90, -1);      // 90 秒没人理就调暗屏幕
-        power_save_timer_->OnEnterSleepMode([this] { GetBacklight()->SetBrightness(std::min<uint8_t>(12, GetBacklight()->brightness())); });
-        power_save_timer_->OnExitSleepMode([this] { GetBacklight()->RestoreBrightness(); });
-        power_save_timer_->SetEnabled(true);
-        display_->on_touch = [this] { power_save_timer_->WakeUp(); };
+        esp_lcd_panel_handle_t panel = InitializeLcd();
+        display_ = new GuoguoDisplay(lcd_io_, panel, InitializeTouch(), *sensors_);
         display_->on_wifi_setup = [this] { SetupWifi(); };
+        display_->on_power_down = [this] { Application::GetInstance().Schedule([this] { PowerDown(); }); };
 
         InitializeButton();
         InitializeTools();
-        GetBacklight()->RestoreBrightness();
     }
 
     AudioCodec* GetAudioCodec() override {
@@ -70,10 +65,6 @@ public:
             if (callback) callback(event, data);
         });
     }
-    void SetPowerSaveLevel(PowerSaveLevel level) override {
-        if (level != PowerSaveLevel::LOW_POWER) power_save_timer_->WakeUp();
-        WifiBoard::SetPowerSaveLevel(level);
-    }
     // 小智会把它告诉大模型，孩子问“你还有电吗”就能回答
     bool GetBatteryLevel(int& level, bool& charging, bool& discharging) override {
         if (sensors_->battery() < 0) return false;
@@ -88,7 +79,48 @@ private:
     i2c_master_bus_handle_t i2c_bus_ = nullptr;
     Button boot_button_;
     GuoguoDisplay* display_ = nullptr;
-    PowerSaveTimer* power_save_timer_ = nullptr;
+    esp_lcd_panel_io_handle_t lcd_io_ = nullptr;
+    const bool woken_ = esp_reset_reason() == ESP_RST_DEEPSLEEP;      // 是从断电睡觉里醒来的，不是刚打开电源
+
+    // 没人玩，又只靠电池：都停下来，芯片断电，只剩触摸和 BOOT 键能叫醒它。醒来等于重新开机。
+    // 3.3 V 关不掉，所以屏幕和音频芯片要各自进省电模式。触摸芯片不用管，2 秒没人碰它就自己省电
+    void PowerDown() {
+        DisplayLockGuard lock(display_);      // 从这里起，界面不会再用屏幕、触摸和电量计
+        if (!lock || !display_->MayPowerDown()) return;      // 刚刚有人碰了它，或者喊了它
+        ESP_LOGI(TAG, "Nobody is playing, power down");
+        display_->SaveNow();
+        sensors_->BeforeNap();
+        Application::GetInstance().GetAudioService().Stop();
+        esp_wifi_stop();
+        vTaskDelay(pdMS_TO_TICKS(200));      // 等音频任务停下来
+        GetAudioCodec()->EnableInput(false);
+        GetAudioCodec()->EnableOutput(false);
+        for (int cmd : {0x28, 0x10}) esp_lcd_panel_io_tx_param(lcd_io_, (0x02 << 24) | (cmd << 8), nullptr, 0);      // 不显示，休眠
+        vTaskDelay(pdMS_TO_TICKS(10));
+        for (gpio_num_t pin : kHeld) gpio_hold_en(pin);
+        ESP_ERROR_CHECK(esp_sleep_enable_ext1_wakeup_io(BIT64(TOUCH_INT_PIN) | BIT64(BOOT_BUTTON_GPIO), ESP_EXT1_WAKEUP_ANY_LOW));
+        esp_deep_sleep_start();
+    }
+
+    // 睡觉时要一直是高电平的脚：飘下来的话，屏幕和触摸芯片会复位
+    static constexpr gpio_num_t kHeld[] = {LCD_RST_PIN, LCD_CS_PIN, TOUCH_RST_PIN};
+
+    // 屏幕和触摸芯片一起复位。刚被碰醒时手指多半还没抬起来，触摸芯片这时复位，会把手指按着当成没按，所以不复位它
+    void ResetScreen() {
+        const bool touched = woken_ && (esp_sleep_get_ext1_wakeup_status() & BIT64(TOUCH_INT_PIN));
+        if (woken_) ESP_LOGI(TAG, "Woken by %s", touched ? "touch" : "button");
+        gpio_set_level(LCD_RST_PIN, 0);
+        gpio_set_level(TOUCH_RST_PIN, touched);
+        gpio_config_t cfg = {};
+        cfg.pin_bit_mask = BIT64(LCD_RST_PIN) | BIT64(TOUCH_RST_PIN);
+        cfg.mode = GPIO_MODE_OUTPUT;
+        ESP_ERROR_CHECK(gpio_config(&cfg));
+        for (gpio_num_t pin : kHeld) gpio_hold_dis(pin);
+        vTaskDelay(pdMS_TO_TICKS(10));
+        gpio_set_level(LCD_RST_PIN, 1);
+        gpio_set_level(TOUCH_RST_PIN, 1);
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
 
     void InitializeI2c() {
         i2c_master_bus_config_t cfg = {};
@@ -115,16 +147,7 @@ private:
         return io;
     }
 
-    esp_lcd_panel_handle_t InitializeLcd(esp_lcd_panel_io_handle_t* out_io) {
-        gpio_config_t rst = {};
-        rst.pin_bit_mask = 1ULL << LCD_RST_PIN;
-        rst.mode = GPIO_MODE_OUTPUT;
-        ESP_ERROR_CHECK(gpio_config(&rst));
-        gpio_set_level(LCD_RST_PIN, 0);
-        vTaskDelay(pdMS_TO_TICKS(10));
-        gpio_set_level(LCD_RST_PIN, 1);
-        vTaskDelay(pdMS_TO_TICKS(10));
-
+    esp_lcd_panel_handle_t InitializeLcd() {
         spi_bus_config_t bus = {};
         bus.data0_io_num = LCD_D0_PIN;
         bus.data1_io_num = LCD_D1_PIN;
@@ -162,7 +185,7 @@ private:
         ESP_ERROR_CHECK(esp_lcd_panel_reset(panel));
         ESP_ERROR_CHECK(esp_lcd_panel_init(panel));
         ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel, true));
-        *out_io = io;
+        lcd_io_ = io;
         return panel;
     }
 
@@ -179,19 +202,26 @@ private:
         esp_lcd_touch_config_t cfg = {};
         cfg.x_max = DISPLAY_WIDTH;
         cfg.y_max = DISPLAY_HEIGHT;
-        cfg.rst_gpio_num = TOUCH_RST_PIN;
+        cfg.rst_gpio_num = GPIO_NUM_NC;      // 已经和屏幕一起复位过了。交给驱动来做，开机要多等 0.4 秒
         cfg.int_gpio_num = TOUCH_INT_PIN;
-        if (esp_lcd_new_panel_io_i2c(i2c_bus_, &io_cfg, &io) != ESP_OK || esp_lcd_touch_new_i2c_cst816s(io, &cfg, &touch) != ESP_OK) {
-            ESP_LOGE(TAG, "Touch controller not found");
-            return nullptr;
+        ESP_ERROR_CHECK(esp_lcd_new_panel_io_i2c(i2c_bus_, &io_cfg, &io));
+        for (int i = 0; i < 2; i++) {
+            if (esp_lcd_touch_new_i2c_cst816s(io, &cfg, &touch) == ESP_OK) return touch;
+            gpio_set_level(TOUCH_RST_PIN, 0);      // 没回应就复位一次再试
+            vTaskDelay(pdMS_TO_TICKS(10));
+            gpio_set_level(TOUCH_RST_PIN, 1);
+            vTaskDelay(pdMS_TO_TICKS(200));
         }
-        return touch;
+        ESP_LOGE(TAG, "Touch controller not found");
+        return nullptr;
     }
 
     void InitializeButton() {
         boot_button_.OnClick([this] {
-            // 刚开机时按一下：重新配网。平时按一下：回桌面
-            if (Application::GetInstance().GetDeviceState() == kDeviceStateStarting && esp_timer_get_time() < 60 * 1000000) SetupWifi();
+            const int64_t seconds = esp_timer_get_time() / 1000000;
+            if (woken_ && seconds < 3) return;      // 就是叫醒它的那一下
+            // 刚打开电源时按一下：重新配网。平时按一下：回桌面
+            if (!woken_ && seconds < 60 && Application::GetInstance().GetDeviceState() == kDeviceStateStarting) SetupWifi();
             else display_->GoHome();
         });
     }

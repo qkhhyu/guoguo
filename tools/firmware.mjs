@@ -56,6 +56,13 @@ partition_table_get_partition_info(size "--partition-name assets" "size")\n`],
   ['    if(BUILTIN_TEXT_FONT)\n        list(APPEND BUILD_ARGS "--builtin_text_font"', '    if(BUILTIN_TEXT_FONT AND NOT CONFIG_BOARD_TYPE_GUOGUO_185B)\n        list(APPEND BUILD_ARGS "--builtin_text_font"'],
 ]);
 patch('main/audio/codecs/box_audio_codec.h', [['class BoxAudioCodec : public AudioCodec {\nprivate:', 'class BoxAudioCodec : public AudioCodec {\nprotected:']]);      // 我们要自己定音量怎么换算
+patch('main/application.cc', [      // 开机时连上网、连不上服务器，都不用响一声：现在每次睡醒都要重新连，孩子可能正听着故事，夜里不小心碰到它也会响
+  ['    if (!has_error) {\n        Schedule([this]() {\n            // Play the success sound to indicate the device is ready\n            audio_service_.PlaySound(Lang::Sounds::OGG_SUCCESS);\n        });\n    }\n', ''],
+  ['Alert(Lang::Strings::ERROR, buffer, "cloud_off", Lang::Sounds::OGG_EXCLAMATION);', 'Alert(Lang::Strings::ERROR, buffer, "cloud_off");'],
+]);
+patch('main/boards/common/portal_settings.cc', [      // 什么时候睡觉由 ui/rest.c 决定，不让家长在换 Wi-Fi 的网页上看到没有用的设置
+  ['    groups.push_back(SleepGroup());\n', '    static_cast<void>(SleepGroup);\n'],
+]);
 patch('main/assets.cc', [      // 也不用服务器把每个字的图形跟着文字发过来，省流量和内存
   ['.glyph_push = true,\n        .bundle = NOTO_FONT_BUNDLE_ID,', '.glyph_push = false,\n        .bundle = NOTO_FONT_BUNDLE_ID,'],
 ]);

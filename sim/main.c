@@ -11,6 +11,7 @@ IMPORT(talk) void js_talk(void);
 IMPORT(hang_up) void js_hang_up(void);
 IMPORT(log) void js_log(const char *s);
 IMPORT(setting) void js_setting(int id, int value);
+IMPORT(rest) void js_rest(int state);
 IMPORT(event) void js_event(const char *name, int on);
 
 static uint16_t fb[SCR * SCR];
@@ -96,6 +97,7 @@ static void about(void) { soon(about_ready, 60, 1); }
 
 static void sfx(kids_sfx_t id) { js_sfx((int)id); }
 static void setting(kids_setting_t id, int v) { js_setting((int)id, v); }
+static void rest(kids_rest_t state) { js_rest((int)state); }
 
 /* 大块内存：记下用了多少，好知道板子上够不够 */
 static void *alloc_big(size_t bytes)
@@ -135,7 +137,7 @@ EXPORT(ui_alloc) void *ui_alloc(int n) { return aligned_alloc(16, (size_t)(n + 1
 EXPORT(ui_boot) void ui_boot(const void *art_bin, const void *font_bin, uint32_t seed)
 {
     static const kids_host_t host = {.say = js_say, .sfx = sfx, .talk = js_talk, .hang_up = js_hang_up, .read = read_tale, .count = count, .announce = announce, .cover = cover,
-                                     .media = media, .show_view = show_view, .setting = setting, .wifi_setup = wifi_setup, .transfer = transfer, .about = about,
+                                     .media = media, .show_view = show_view, .setting = setting, .wifi_setup = wifi_setup, .transfer = transfer, .about = about, .rest = rest,
                                      .alloc_big = alloc_big, .free_big = free_big};
     lv_init();
     lv_tick_set_cb(tick);
@@ -196,6 +198,7 @@ EXPORT(ui_art_used) uint32_t ui_art_used(void) { return art_bytes; }
 EXPORT(ui_art_peak) uint32_t ui_art_peak(void) { return art_peak; }
 EXPORT(ui_art_limit) void ui_art_limit(uint32_t bytes) { art_limit = bytes; }      /* 假装内存只有这么多 */
 EXPORT(ui_offline) void ui_offline(int on) { kids_ui_offline(on); }
+EXPORT(ui_in_use) void ui_in_use(void) { kids_ui_in_use(); }
 EXPORT(ui_bedtime) void ui_bedtime(int on) { kids_ui_bedtime(on); }
 EXPORT(ui_time_up) void ui_time_up(int on) { kids_ui_time_up(on); }
 /* 屏幕上现在有哪些文字，给自动检查用 */

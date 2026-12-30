@@ -15,6 +15,10 @@ public:
 
     int battery() const { return battery_; }            // 0~100，读不到是 -1
     bool charging() const { return charging_; }
+    bool on_battery() const;                            // 只靠电池供电。拿不准时说不是
+
+    void BeforeNap();                                   // 断电睡觉前调用
+    const std::string& nap() const { return nap_; }     // 刚睡醒时，是睡了多久、用了多少电，写日志用。平时是空的
 
     // 下面几个不碰硬件，在电脑上测（tools/hosttest.py）
     static int64_t ToSeconds(const uint8_t bcd[7]);     // 时钟芯片的 7 个寄存器 -> UTC 秒数。时间不可信时返回 -1
@@ -32,6 +36,8 @@ private:
     i2c_master_dev_handle_t gauge_ = nullptr, clock_ = nullptr;
     std::atomic<int> battery_{-1};
     std::atomic<bool> charging_{false};
+    std::atomic<int> draining_{0};      // 连着几次看到电池在放电
+    std::string nap_;
     std::string tz_;
     int64_t offset_ = 0;      // 当前时间减去开机时长。变了就说明刚联网对过时
     int seconds_ = 0;
