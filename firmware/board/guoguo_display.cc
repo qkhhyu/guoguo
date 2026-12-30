@@ -96,7 +96,9 @@ kids_host_t GuoguoDisplay::MakeHost() {
     h.sfx = [](kids_sfx_t id) {
         // 从多高滑到多高、多少毫秒。小喇叭发不好低音，都不低于 500 Hz
         static constexpr int kTone[][3] = {{520, 760, 70}, {600, 900, 90}, {500, 1300, 80}, {880, 1320, 160}, {520, 1050, 420}, {900, 500, 260}, {1500, 700, 50}};
-        self->media_->Beep(kTone[id][0], kTone[id][1], kTone[id][2]);
+        static constexpr int kNote[] = {523, 587, 659, 698, 784, 880};      // do re mi fa sol la
+        if (id >= KIDS_SFX_DO) self->media_->Note(kNote[id - KIDS_SFX_DO]);
+        else self->media_->Beep(kTone[id][0], kTone[id][1], kTone[id][2]);
     };
     h.talk = [] { self->Talk(); };
     h.hang_up = [] { self->EndChat(); };

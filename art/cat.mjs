@@ -28,6 +28,9 @@ const catFace = (y = EYE_Y) => [120, 240].map((x) => `<ellipse cx="${x}" cy="${y
   + nose(y) + `<path d="M158 ${y + 29}a11 11 0 0 0 22 0a11 11 0 0 0 22 0" fill="none" stroke="${C.ink}" stroke-width="6" stroke-linecap="round"/>`;
 const bust = (y) => `${head}${ear(90, 152, 27, 0.96)}${ear(270, 152, 27, 0.96, true)}${catFace(y)}`;
 
+// 只有头。两眼的中点在 (x, y)
+export const catHead = (x, y, s) => `${defs}<g transform="translate(${x} ${y}) scale(${s}) translate(-180 ${-EYE_Y})">${bust()}</g>`;
+
 // 小鱼：头朝左，中心在 (x, y)，长约 80
 export const fish = (x, y, s = 1, r = 0) => `<g transform="translate(${x} ${y}) rotate(${r}) scale(${s})"><path d="M20 0C28 -14 38 -20 46 -18C44 -8 43 -3 40 0C43 3 44 8 46 18C38 20 28 14 20 0Z" fill="#F47B3E" stroke="#DE6530" stroke-width="2.6" stroke-linejoin="round"/>
   <path d="M-38 2C-30 -20 6 -26 28 -2C30 0 30 2 28 4C8 26 -28 22 -38 2Z" fill="#FF9A50" stroke="#DE6530" stroke-width="2.6" stroke-linejoin="round"/><path d="M-36 5C-26 20 6 22 26 5C8 12 -16 12 -36 5Z" fill="#FFE3B8" opacity=".9"/>

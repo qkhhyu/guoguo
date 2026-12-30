@@ -5,6 +5,7 @@ import { strawberry } from './strawberry.mjs';
 import { catFriend } from './cat.mjs';
 import { bunny, bunnyFriend, carrot, carrotGhost } from './bunny.mjs';
 import { garden } from './garden.mjs';
+import { stars } from './stars.mjs';
 import { parent } from './parent.mjs';
 
 const FULL = 360;
@@ -100,7 +101,7 @@ const heart = `<path d="M24 42C-8 20 8 0 24 13C40 0 56 20 24 42Z" fill="#FF5A6E"
 const tail = `<path d="M9 24V20Q9 10 3 4Q21 7 34 20V24Z" fill="#FFF8EA"/><path d="M0 20H9Q9 10 3 4Q21 7 34 20H44" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round"/>`;
 
 export const UI_ART = [
-  ...strawberry, ...catFriend, ...bunnyFriend, ...garden,
+  ...strawberry, ...catFriend, ...bunnyFriend, ...garden, ...stars,
   ['home_moon', FULL, FULL, 0, homeMoon],
   ['home_ball', FULL, FULL, 0, homeBall],
   ['home_stage', FULL, FULL, 0, homeStage],

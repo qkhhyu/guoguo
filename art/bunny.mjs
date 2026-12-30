@@ -64,6 +64,9 @@ const bunFace = (mood = 'happy', y = EYE_Y) => [120, 240].map((x) => (mood === '
   + nose(y) + `<path d="M158 ${y + 29}a11 11 0 0 0 22 0a11 11 0 0 0 22 0" fill="none" stroke="${C.ink}" stroke-width="6" stroke-linecap="round"/>`;
 const bust = (mood) => at(133, 124, -7, 0.98, false, BUN_EAR.fold) + at(227, 124, 7, 0.98, true, BUN_EAR.up) + head + bunFace(mood);
 
+// 只有头，两只耳朵都竖着，往外张开 lean 度。两眼的中点在 (x, y)
+export const bunnyHead = (x, y, s, lean) => `${defs}<g transform="translate(${x} ${y}) scale(${s}) translate(-180 ${-EYE_Y})">${at(133, 124, -lean, 0.98, false, BUN_EAR.up)}${at(227, 124, lean, 0.98, true, BUN_EAR.up)}${head}${bunFace()}</g>`;
+
 const BODY = 'M180 312C114 312 90 372 98 414C104 442 142 448 180 448C218 448 256 442 262 414C270 372 246 312 180 312Z';
 // 整只小兔子，抱着胡萝卜。脚底中点在 (x, y)，高约 190
 export const bunny = (x, y, s = 1, { mood = 'happy' } = {}) => `${defs}<g transform="translate(${x} ${y}) scale(${0.43 * s}) translate(-180 -452)">

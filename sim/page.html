@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>果果圆屏原型</title>
-<meta name="claude:search" content="一个给幼儿用的圆屏 AI 玩具界面原型，可以直接点和滑。屏幕是一颗戴着兔耳朵、会说话的小草莓，也能换成小蓝猫或小兔子。左右滑动会变成月亮、一篮胡萝卜、皮球、镜头和小剧场，分别打开故事、拔萝卜、戳泡泡、相册和动画。旁边的按钮可以代替孩子说话。画面是蓝天下的藤蔓上挂着一台圆形设备。">
+<meta name="claude:search" content="一个给幼儿用的圆屏 AI 玩具界面原型，可以直接点和滑。屏幕是一颗戴着兔耳朵、会说话的小草莓，也能换成小蓝猫或小兔子。左右滑动会变成月亮、水晶球、一篮胡萝卜、皮球、镜头和小剧场，分别打开故事、点星星、拔萝卜、戳泡泡、相册和动画。旁边的按钮可以代替孩子说话。画面是蓝天下的藤蔓上挂着一台圆形设备。">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chiron+GoRound+TC:wght@500;800&display=swap" media="print" onload="this.media='all'">
 <style>
@@ -75,7 +75,7 @@ tree(0);
 // 声音：提示音现场合成，说话用浏览器朗读
 let ac,muted=true,loud=1,level=0,speaking=0;      // loud：家长设置里的音量，0 是静音
 const beep=(f0,f1,t,type='sine',v=.16,d=0)=>{if(!ac||muted||!loud)return;v*=loud;const o=ac.createOscillator(),g=ac.createGain(),n=ac.currentTime+d;o.type=type;o.frequency.setValueAtTime(f0,n);o.frequency.exponentialRampToValueAtTime(f1,n+t);g.gain.setValueAtTime(v,n);g.gain.exponentialRampToValueAtTime(.001,n+t);o.connect(g).connect(ac.destination);o.start(n);o.stop(n+t)};
-const SFX=[()=>beep(520,760,.1),()=>beep(600,900,.14,'triangle',.12),()=>beep(500,1300,.09),()=>{beep(880,900,.12);beep(1320,1330,.2,'sine',.14,.09)},()=>[523,659,784,1047].forEach((f,i)=>beep(f,f*1.01,.24,'triangle',.18,i*.12)),()=>beep(900,500,.5,'triangle',.1),()=>{beep(1800,900,.04,'square',.05);beep(1200,600,.05,'square',.05,.07)}];
+const SFX=[()=>beep(520,760,.1),()=>beep(600,900,.14,'triangle',.12),()=>beep(500,1300,.09),()=>{beep(880,900,.12);beep(1320,1330,.2,'sine',.14,.09)},()=>[523,659,784,1047].forEach((f,i)=>beep(f,f*1.01,.24,'triangle',.18,i*.12)),()=>beep(900,500,.5,'triangle',.1),()=>{beep(1800,900,.04,'square',.05);beep(1200,600,.05,'square',.05,.07)},...[523,587,659,698,784,880].map(f=>()=>{try{speechSynthesis.cancel()}catch{}beep(f,f,.7,'triangle',.22);beep(f*2,f*2,.35,'sine',.07)})];
 let voice;
 const pick=()=>{try{const v=speechSynthesis.getVoices().filter(v=>/^zh/i.test(v.lang));voice=v.find(v=>/xiaoyi|xiaoxiao|yaoyao|tingting|huihui/i.test(v.name))||v[0]}catch{}};
 pick();try{speechSynthesis.addEventListener('voiceschanged',pick)}catch{}
@@ -97,7 +97,7 @@ let line;const write=(s,who)=>{new Uint8Array(ex.memory.buffer).set(new TextEnco
 let low=false;
 const status=()=>{const d=new Date;ex.ui_status(low?9:82,0,d.getHours()*60+d.getMinutes(),off?0:3)};
 
-const TALK=[['我想听故事','好呀，我们去找月亮听故事',1],['我要拔萝卜','好呀，拔萝卜去啰',5],['我要玩游戏','来吧，我们戳泡泡',2],['看看照片','咔嚓，照片在这里',3],['放动画片','小剧场要开演啦',4],['你叫什么名字',()=>`我叫${who()}，${ABOUT[kind]}，你呢？`,0]];
+const TALK=[['我想听故事','好呀，我们去找月亮听故事',1],['我要点星星','好呀，我们去叫醒小星星',6],['我要拔萝卜','好呀，拔萝卜去啰',5],['我要玩游戏','来吧，我们戳泡泡',2],['看看照片','咔嚓，照片在这里',3],['放动画片','小剧场要开演啦',4],['你叫什么名字',()=>`我叫${who()}，${ABOUT[kind]}，你呢？`,0]];
 async function converse(heard,reply,app){
   if(typeof reply==='function')reply=reply();
   if(off){turn++;setMood(0);return say('我现在连不上网，不能聊天。往左滑，听故事、玩游戏都可以')}

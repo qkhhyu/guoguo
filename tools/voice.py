@@ -37,7 +37,7 @@ def phrases():
     """界面会念的全部句子，直接从 C 源码里收集"""
     colors = re.findall(r'"(\S+?)"', re.search(r'NAME\[\] = \{(.+?)\}', (ROOT / 'ui/app_game.c').read_text('utf-8')).group(1))
     out = []
-    for f in ('theme.c', 'builtin.c', 'app_home.c', 'app_story.c', 'app_garden.c', 'app_game.c', 'app_media.c', 'core.c'):
+    for f in ('theme.c', 'builtin.c', 'app_home.c', 'app_story.c', 'app_stars.c', 'app_garden.c', 'app_game.c', 'app_media.c', 'core.c'):
         code = re.sub(r'/\*.*?\*/', '', (ROOT / 'ui' / f).read_text('utf-8'), flags=re.S)
         code = re.sub(r'"\s*\n\s*"', '', code)      # C 里分几行写的长句子，接成一句
         for s in re.findall(r'"((?:[^"\\]|\\.)*)"', code):

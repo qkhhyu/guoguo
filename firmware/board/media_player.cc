@@ -212,6 +212,7 @@ void MediaPlayer::Announce(const std::string& title, const std::string& story) {
     Send(Cmd::kAnnounce, &both);
 }
 void MediaPlayer::Beep(int from_hz, int to_hz, int ms) { Send(Cmd::kBeep, nullptr, from_hz, to_hz, ms); }
+void MediaPlayer::Note(int hz) { Send(Cmd::kNote, nullptr, hz); }
 void MediaPlayer::StopPrompt() { Send(Cmd::kStopPrompt); }
 
 // FNV-1a，和 tools/voice.py 一致
@@ -277,6 +278,10 @@ void MediaPlayer::Handle(const Message& m) {
         case Cmd::kBeep:
             if (!story_playing_ && !prompt_) PlayTone(m.a, m.b, m.c);
             break;
+        case Cmd::kNote:
+            prompt_.reset();
+            if (!story_playing_) PlayTone(m.a, m.a, 700, true);
+            break;
         case Cmd::kStopPrompt:
             prompt_.reset();
             break;
@@ -284,17 +289,23 @@ void MediaPlayer::Handle(const Message& m) {
     free(m.text);
 }
 
-void MediaPlayer::PlayTone(int from_hz, int to_hz, int ms) {
-    const int rate = codec_->output_sample_rate(), total = rate * ms / 1000;
-    std::vector<int16_t> pcm(total);
+// bell：加一点泛音，一下子响起来，慢慢散掉。孩子点得快时，后面又有事情排着队，就不等它散完
+void MediaPlayer::PlayTone(int from_hz, int to_hz, int ms, bool bell) {
+    const int rate = codec_->output_sample_rate(), total = rate * ms / 1000, piece = rate / 50;
+    std::vector<int16_t> pcm;
     float phase = 0;
-    for (int i = 0; i < total; i++) {
-        const float k = static_cast<float>(i) / total;
-        phase += 6.2831853f * (from_hz + (to_hz - from_hz) * k) / rate;
-        if (phase > 6.2831853f) phase -= 6.2831853f;
-        pcm[i] = static_cast<int16_t>(sinf(phase) * 6000 * (1 - k) * std::min(1.0f, i / 60.0f));
+    for (int i = 0; i < total && !(bell && i && uxQueueMessagesWaiting(queue_));) {
+        const bool first = i == 0;
+        pcm.resize(std::min(piece, total - i));
+        for (auto& s : pcm) {
+            const float k = static_cast<float>(i) / total, left = 1 - k;
+            phase += 6.2831853f * (from_hz + (to_hz - from_hz) * k) / rate;
+            if (phase > 6.2831853f) phase -= 6.2831853f;
+            const float wave = bell ? (sinf(phase) + 0.35f * sinf(2 * phase)) * 9000 * left * left * left : sinf(phase) * 6000 * left;
+            s = static_cast<int16_t>(wave * std::min(1.0f, i++ / 60.0f));
+        }
+        codec_->PlayMedia(pcm, first ? Louder::kTarget : Louder::kContinue);      // 不用再放大
     }
-    codec_->PlayMedia(pcm, Louder::kTarget);      // 不用再放大
 }
 
 void MediaPlayer::Run() {

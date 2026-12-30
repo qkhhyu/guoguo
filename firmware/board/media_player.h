@@ -25,6 +25,7 @@ public:
     void Say(const std::string& text);      // 播放录好的句子：先找存储卡，再找 Flash。都没有就只打印日志
     void Announce(const std::string& title, const std::string& story);      // 念故事的名字。没有录音就放几秒开头，让孩子听出来是哪个
     void Beep(int from_hz, int to_hz, int ms);
+    void Note(int hz);      // 像八音盒那样叮一声。正在念的话先停下，上一声没散完也不等
     void StopPrompt();
 
     bool story_playing() const { return story_playing_; }
@@ -37,7 +38,7 @@ public:
     static std::string ClipPath(const std::string& text);            // Flash 里这句话的录音
 
 private:
-    enum class Cmd : uint8_t { kPlayStory, kPauseStory, kResumeStory, kStopStory, kSay, kAnnounce, kBeep, kStopPrompt };
+    enum class Cmd : uint8_t { kPlayStory, kPauseStory, kResumeStory, kStopStory, kSay, kAnnounce, kBeep, kNote, kStopPrompt };
     struct Message {
         Cmd cmd;
         int a, b, c;
@@ -47,7 +48,7 @@ private:
     void Run();
     void Handle(const Message& m);
     bool OpenPrompt(const std::string& text);
-    void PlayTone(int from_hz, int to_hz, int ms);
+    void PlayTone(int from_hz, int to_hz, int ms, bool bell = false);
 
     GuoguoCodec* codec_;
     QueueHandle_t queue_;

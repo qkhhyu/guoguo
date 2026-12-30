@@ -23,7 +23,7 @@ run(process.execPath, [at('tools/fonts.mjs')]);
 
 const own = [...walk(at('ui'), '.c'), ...walk(at('build/fonts'), '.c'), at('sim/main.c')];
 // 只编译用得到的 LVGL 源码。链接时报 undefined symbol，就在这里补上对应目录。
-const USED = /^(lv_init\.c|core\/|display\/|indev\/|layouts\/|misc\/|tick\/|themes\/lv_theme\.c|osal\/lv_os(_none)?\.c|stdlib\/(lv_mem\.c|builtin\/|clib\/)|libs\/bin_decoder\/|draw\/[^/]+\.c|draw\/(sw|convert)\/(?!.*(arm2d|helium|neon|riscv))|font\/(?!.*(montserrat_(?!14\.)|cjk|unscii|dejavu))|widgets\/(arc|image|label)\/)/;
+const USED = /^(lv_init\.c|core\/|display\/|indev\/|layouts\/|misc\/|tick\/|themes\/lv_theme\.c|osal\/lv_os(_none)?\.c|stdlib\/(lv_mem\.c|builtin\/|clib\/)|libs\/bin_decoder\/|draw\/[^/]+\.c|draw\/(sw|convert)\/(?!.*(arm2d|helium|neon|riscv))|font\/(?!.*(montserrat_(?!14\.)|cjk|unscii|dejavu))|widgets\/(arc|image|label|line)\/)/;
 const lvgl = walk(join(LV, 'src'), '.c').filter(f => USED.test(f.slice(join(LV, 'src').length + 1).replace(/\\/g, '/')));
 const conf = mtime(at('sim/lv_conf.h')), headers = Math.max(conf, ...walk(at('ui'), '.h').map(mtime));
 const flags = ['cc', '-target', 'wasm32-wasi', '-O2', '-DLV_CONF_INCLUDE_SIMPLE', `-I${at('sim')}`, `-I${LV}`];

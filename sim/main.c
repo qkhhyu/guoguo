@@ -169,7 +169,7 @@ EXPORT(ui_fb) uint16_t *ui_fb(void) { return fb; }
 EXPORT(ui_touch) void ui_touch(int x, int y, int pressed) { touch.x = x; touch.y = y; down = pressed; }
 EXPORT(ui_open) int ui_open(int app)
 {
-    static const char *const N[] = {"home", "story", "game", "album", "show", "garden"};
+    static const char *const N[] = {"home", "story", "game", "album", "show", "garden", "stars"};
     return kids_ui_open(N[app]);
 }
 EXPORT(ui_current) const char *ui_current(void) { return kids_ui_current(); }

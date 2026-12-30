@@ -17,7 +17,7 @@ typedef struct {
     bool (*busy)(void);             /* 不碰屏幕也在玩，比如正在讲故事：返回 true 就不会睡觉。可为空 */
 } app_def_t;
 
-extern const app_def_t APP_HOME, APP_STORY, APP_GARDEN, APP_GAME, APP_ALBUM, APP_SHOW, APP_PARENT;
+extern const app_def_t APP_HOME, APP_STORY, APP_STARS, APP_GARDEN, APP_GAME, APP_ALBUM, APP_SHOW, APP_PARENT;
 /* 短名字只在界面内部用；链接时是带前缀的长名字，避免和固件里别的库撞名 */
 #define H guoguo_ui_host
 #define S guoguo_ui_state

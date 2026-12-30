@@ -12,7 +12,8 @@ extern "C" {
 
 typedef enum { KIDS_STORY, KIDS_PHOTO, KIDS_SHOW } kids_media_t;
 typedef enum { KIDS_PLAY, KIDS_PAUSE, KIDS_STOP } kids_cmd_t;
-typedef enum { KIDS_SFX_TAP, KIDS_SFX_SWIPE, KIDS_SFX_POP, KIDS_SFX_STAR, KIDS_SFX_WIN, KIDS_SFX_CURTAIN, KIDS_SFX_SHUTTER } kids_sfx_t;
+typedef enum { KIDS_SFX_TAP, KIDS_SFX_SWIPE, KIDS_SFX_POP, KIDS_SFX_STAR, KIDS_SFX_WIN, KIDS_SFX_CURTAIN, KIDS_SFX_SHUTTER,
+               KIDS_SFX_DO, KIDS_SFX_RE, KIDS_SFX_MI, KIDS_SFX_FA, KIDS_SFX_SOL, KIDS_SFX_LA } kids_sfx_t;      /* 后六个是音符，像八音盒那样叮一声。正在念话的话，先停下来 */
 typedef enum { KIDS_VOICE_IDLE, KIDS_VOICE_LISTENING, KIDS_VOICE_THINKING, KIDS_VOICE_SPEAKING, KIDS_VOICE_HAPPY } kids_voice_t;
 typedef enum { KIDS_AWAKE, KIDS_DIM, KIDS_ASLEEP, KIDS_OFF } kids_rest_t;      /* 有人玩；好一会儿没人碰了；小伙伴睡着了；可以关屏幕了 */
 typedef enum { KIDS_SET_VOLUME, KIDS_SET_MINUTES, KIDS_SET_BEDTIME, KIDS_SET_THEME, KIDS_SET_BRIGHT, KIDS_SET_TEXT, KIDS_SET_COUNT } kids_setting_t;
@@ -68,7 +69,7 @@ void kids_ui_dither(const uint8_t *rgb, uint16_t *out, int w, int rows, int y);
 /* 宿主自己要放图片、内存又不够时调用：丢掉一张这会儿用不着的插画，下次用到会再解开。没有可丢的就返回 false */
 bool kids_ui_spare(void);
 
-/* 语音打开应用："home" "story" "garden" "game" "album" "show"。不认识的名字返回 false。 */
+/* 语音打开应用："home" "story" "stars" "garden" "game" "album" "show"。不认识的名字返回 false。 */
 bool kids_ui_open(const char *app);
 const char *kids_ui_current(void);
 

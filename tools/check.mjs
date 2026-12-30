@@ -20,12 +20,12 @@ const buddy = (ui) => { const [r, g, b] = ui.rgb().subarray((350 * 360 + 180) * 
   const ui = await boot(), shots = [], snap = () => shots.push(ui.rgb());
   ui.run(700); snap();
   ok('开机进入桌面', ui.app() === 'home');
-  for (let i = 0; i < 5; i++) { ui.swipe(-190); snap(); }
+  for (let i = 0; i < 6; i++) { ui.swipe(-190); snap(); }
   ui.swipe(-190);
-  ok('左滑六次转一圈，每页都念名字', ui.said().join('|') === '听故事|拔萝卜|玩游戏|看照片|看动画|我是小草莓，点点我，跟我说话吧', ui.said().join('、'));
+  ok('左滑七次转一圈，每页都念名字', ui.said().join('|') === '听故事|点星星|拔萝卜|玩游戏|看照片|看动画|我是小草莓，点点我，跟我说话吧', ui.said().join('、'));
   ui.ex.ui_touch(250, 180, 1); ui.run(33); ui.ex.ui_touch(200, 180, 1); ui.run(33); ui.ex.ui_touch(90, 180, 1); ui.run(66); snap();
   ui.ex.ui_touch(250, 180, 1); ui.run(66); ui.ex.ui_touch(250, 180, 0); ui.run(400);
-  ok('滑到一半拖回来，仍停在原页', ui.app() === 'home' && ui.said().length === 6);
+  ok('滑到一半拖回来，仍停在原页', ui.app() === 'home' && ui.said().length === 7);
   ui.tap(180, 200); ui.run(200); snap();
   ok('点小伙伴开始对话', ui.log.some(l => l[0] === 'talk'));
   ui.run(900); ui.swipe(-190); const said = ui.said().length; ui.ex.ui_voice(1); ui.run(600);
@@ -93,7 +93,7 @@ const buddy = (ui) => { const [r, g, b] = ui.rgb().subarray((350 * 360 + 180) * 
   sheet(dir + '2-story.png', shots.splice(0));
 
   // 拔萝卜：三下拔出一根，五根一轮
-  ui.swipe(-190); snap(); ui.tap(180, 180); ui.run(1800); snap();
+  ui.swipe(-190); ui.swipe(-190); snap(); ui.tap(180, 180); ui.run(1800); snap();
   ok('点篮子打开菜地', ui.app() === 'garden');
   // 每个坑里有多少绿叶子。拔过以后要在原来的坑里长回来
   const leaves = () => { const f = ui.rgb(); return [76, 180, 284].map(c => { let n = 0; for (let y = 160; y < 214; y++) for (let x = c - 40; x < c + 40; x++) { const [r, g, b] = f.subarray((y * 360 + x) * 3); if (g > r + 30 && g > b + 40 && g < 175) n++; } return n; }); };
@@ -141,6 +141,43 @@ const buddy = (ui) => { const [r, g, b] = ui.rgb().subarray((350 * 360 + 180) * 
   for (let i = 0; i < 60 && popped() === full; i++) poke(i);
   ok('小兔子吃完，马上能再玩一轮', still && popped() > full && ui.app() === 'game');
   sheet(dir + '2-game.png', shots);
+}
+
+// ---------- 2b. 点星星：七颗连成一幅画，六幅画唱完《小星星》 ----------
+{
+  const ui = await boot(), shots = [], snap = () => shots.push(ui.rgb());
+  const SKY = [...readFileSync(new URL('../ui/app_stars.c', import.meta.url), 'utf8').matchAll(/\{ART_SKY_\w+, "([^"]+)", "(\d+)", \{(.+?)\}\},/g)]
+    .map(([, say, tune, at]) => ({ say, tune, at: [...at.matchAll(/(\d+), (\d+)/g)].map(([, x, y]) => [+x, +y]) }));
+  const sung = () => ui.log.filter(l => l[0] === 'sfx' && l[1] >= 7).map(l => l[1] - 7).join(''), since = (n) => ui.said().slice(n);
+  const poke = ([x, y], ms = 260) => { ui.tap(x, y); ui.run(ms); }, ORDER = [3, 0, 5, 2, 6, 1, 4];
+  const wake = (n, order = ORDER) => order.forEach(k => poke([SKY[n].at[k][0] + 12, SKY[n].at[k][1] - 10]));
+  // 点完一幅，看它连成线、变成画，等下一幅。返回这一幅里唱了哪些音、念了什么
+  const round = (n, play = () => wake(n)) => { const a = sung().length, b = ui.said().length; play(); ui.run(2700); snap(); ui.run(1500); snap(); ui.tap(180, 150); ui.run(n === 5 ? 7000 : 4000); return [sung().slice(a), since(b).join('|')]; };
+  const right = ([notes, words], n, extra = '') => notes === extra + SKY[n].tune && words === SKY[n].say;
+  ok('六幅画各有七颗，都在屏幕里，隔得开，离小伙伴也够远', SKY.length === 6 && SKY.every(({ at }) => at.length === 7 && at.every(([x, y], i) => Math.hypot(x - 180, y - 180) < 144 && y < 236 && at.every(([u, v], k) => k === i || Math.hypot(x - u, y - v) > 78))));
+
+  ui.run(100); ui.swipe(-190); ui.swipe(-190); snap(); ui.tap(180, 180); ui.run(1800); snap();
+  ok('点水晶球打开点星星', ui.app() === 'stars');
+  const n0 = ui.said().length; ui.run(20000);
+  ok('没人点时提醒一声，只说一次', since(n0).length === 1 && /^还有小(星星|爱心)在睡觉，点点它！$/.test(since(n0)[0]), since(n0).join('、'));
+  let pokes = 0; const n1 = ui.said().length;
+  round(0, () => { for (; pokes < 200 && ui.said().length === n1; pokes++) { poke([60 + (pokes * 67) % 240, 40 + (pokes * 41) % 220], 120); if ([2, 6].includes(pokes)) snap(); } });
+  ok('乱点也能全叫醒，不会误退出', ui.said()[n1] === SKY[0].say && ui.app() === 'stars', `点了不到 ${pokes} 下`);
+  let own;
+  const second = round(1, () => { wake(1, ORDER.slice(0, 3)); const a = sung().length; poke(SKY[1].at[ORDER[1]]); own = sung().slice(a); wake(1, ORDER.slice(3)); });
+  ok('打乱顺序点，唱出来还是《小星星》；醒了的再点，唱它自己的音', right(second, 1, SKY[1].tune.slice(0, 3) + SKY[1].tune[1] + SKY[1].tune.slice(3)) && own === SKY[1].tune[1], second.join(' '));
+  const third = round(2, () => { const at = SKY[2].at; at.forEach(([x, y], i) => { const [u, v] = at[Math.max(0, i - 1)]; for (let k = 1; k <= 5; k++) { ui.ex.ui_touch(u + (x - u) * k / 5 | 0, v + (y - v) * k / 5 | 0, 1); ui.run(33); } if (i === 4) snap(); }); ui.ex.ui_touch(...at[6], 0); ui.run(300); });
+  ok('手指划过去，能叫醒一串', right(third, 2, SKY[2].tune), third.join(' '));
+  let quiet, hung;
+  const fourth = round(3, () => { wake(3, ORDER.slice(0, 5)); const a = ui.log.length; ui.ex.ui_voice(1); ui.ex.ui_level(60); ui.run(9000); snap(); quiet = !ui.log.slice(a).some(l => l[0] === 'say' || l[0] === 'sfx'); ui.tap(...SKY[3].at[ORDER[5]]); ui.run(600); hung = count(ui, 'hang_up') === 1 && sung().length === ui.log.filter(l => l[0] === 'sfx' && l[1] >= 7).length && !ui.log.slice(a).some(l => l[0] === 'sfx' && l[1] >= 7); wake(3, ORDER.slice(5)); });
+  ok('喊小伙伴时停下来等，不插嘴；聊完接着点', quiet && hung && right(fourth, 3, SKY[3].tune), fourth.join(' '));
+  const cheers = ui.log.filter(l => l[0] === 'sfx' && l[1] === 3).length;
+  ok('点画出来的东西，它会跳一下', cheers === 4, `${cheers} 次`);
+  const last = [round(4), round(5), round(0)];
+  ok('六幅画唱完一首歌，再从头来', last.every((r, i) => right(r, (i + 4) % 6, SKY[(i + 4) % 6].tune)) && SKY.map(p => p.tune).join('') === '004455433221104433221443322100445543322110', last.map(r => r[1]).join('、'));
+  wake(1); ui.run(4500); ui.tap(...HOME); ui.run(900); const out = ui.app() === 'home'; ui.tap(180, 180); ui.run(1800);
+  ok('看着画就走了，下次进来是下一幅', out && ui.app() === 'stars' && right(round(2), 2, SKY[2].tune));
+  sheet(dir + '2b-stars.png', shots, 6);
 }
 
 // ---------- 3. 相册、小剧场、别的应用里喊小伙伴 ----------
@@ -463,12 +500,12 @@ const qr = (ui) => { const f = ui.rgb(), px = new Uint8ClampedArray(360 * 360 * 
 {
   const ui = await boot(), QSPI = 40e6;      // 80 MHz × 4 线，理论每秒 40 MB
   ui.run(1000);
-  const lap = () => { for (const a of [1, 2, 3, 4, 5, 0]) { ui.ex.ui_open(a); ui.run(1600); if (a !== 2 && a) ui.swipe(-190); ui.run(1800); } };
+  const lap = () => { for (const a of [1, 6, 2, 3, 4, 5, 0]) { ui.ex.ui_open(a); ui.run(1600); if (a !== 2 && a) ui.swipe(-190); ui.run(1800); } };
   lap(); lap();
   const m0 = ui.ex.ui_mem_used();
   for (let i = 0; i < 10; i++) lap();
   const grow = ui.ex.ui_mem_used() - m0;
-  ok('来回切换 60 次应用，内存不增长', Math.abs(grow) < 1024, `变化 ${grow} 字节；当前 ${kb(ui.ex.ui_mem_used())}，峰值 ${kb(ui.ex.ui_mem_peak())}`);
+  ok('来回切换 70 次应用，内存不增长', Math.abs(grow) < 1024, `变化 ${grow} 字节；当前 ${kb(ui.ex.ui_mem_used())}，峰值 ${kb(ui.ex.ui_mem_peak())}`);
   // 图片用到才解开。换遍角色、走遍应用，总量也不能超过上限；丢掉再解开的图要和原来一样
   const face = () => { ui.ex.ui_open(3); ui.run(1500); return ui.rgb(); }, f0 = face();
   for (const t of [1, 2, 0, 1, 2, 0]) { ui.ex.ui_theme(t); ui.run(1000); ui.ex.ui_bedtime(1); ui.run(1000); ui.ex.ui_bedtime(0); ui.run(1000); lap(); }
@@ -476,21 +513,25 @@ const qr = (ui) => { const f = ui.rgb(), px = new Uint8ClampedArray(360 * 360 * 
   ok('图片内存不超过 4.5 MB：插画 4 MB，加上正在看的两张照片', ui.ex.ui_art_peak() <= 4.5 * 1048576, `当前 ${mb(ui.ex.ui_art_used())}，峰值 ${mb(ui.ex.ui_art_peak())}`);
   ok('丢掉又重新解开的图没有变样', face().equals(f0));
   // 板子上能给图片用的内存时多时少。不够时照片和插画互相让位，画面不能缺东西
-  const tour = async (limit) => { const u = await boot(), out = []; if (limit) u.ex.ui_art_limit(limit); u.run(1000); for (const t of [0, 1, 2]) { u.ex.ui_theme(t); u.run(1000); for (const a of [3, 1, 5, 4, 2, 0]) { u.ex.ui_open(a); u.run(1500); out.push(u.rgb()); if (a !== 2 && a !== 5) { u.swipe(-190); u.run(1500); out.push(u.rgb()); } } } return [out, u.ex.ui_art_peak()]; };
+  const tour = async (limit) => { const u = await boot(), out = []; if (limit) u.ex.ui_art_limit(limit); u.run(1000); for (const t of [0, 1, 2]) { u.ex.ui_theme(t); u.run(1000); for (const a of [3, 1, 6, 5, 4, 2, 0]) { u.ex.ui_open(a); u.run(1500); out.push(u.rgb()); if (a !== 2 && a !== 5) { u.swipe(-190); u.run(1500); out.push(u.rgb()); } } } return [out, u.ex.ui_art_peak()]; };
   const [[roomy], [tight, top]] = await Promise.all([tour(0), tour(2 * 1048576)]);
   ok('图片内存只有 2 MB 时，画面也和平时一样', top <= 2 * 1048576 && tight.every((f, i) => f.equals(roomy[i])), `${tight.length} 个画面，峰值 ${mb(top)}`);
   ui.ex.ui_open(0); ui.run(1500);
-  const cost = (name, setup, ms, limit, level) => {
-    setup(); const px = []; for (let t = 0; t < ms; t += 99) { if (level) ui.ex.ui_level(20 + (t * 37) % 80); px.push(...ui.run(99)); } const avg = px.reduce((a, b) => a + b, 0) / px.length;
+  const talking = (t) => ui.ex.ui_level(20 + (t * 37) % 80);
+  const cost = (name, setup, ms, limit, act) => {
+    setup(); const px = []; for (let t = 0; t < ms; t += 99) { act?.(t); px.push(...ui.run(99)); } const avg = px.reduce((a, b) => a + b, 0) / px.length;
     ok(`${name}重绘量`, avg / 129600 < limit, `平均每帧 ${(avg / 1296).toFixed(0)}% 屏，光传输约 ${(avg * 2 / QSPI * 1000).toFixed(1)} 毫秒（上限 ${limit * 100}%）`);
   };
   cost('小伙伴待机', () => ui.run(600), 4000, 0.15);
-  cost('小伙伴听', () => { ui.ex.ui_voice(1); ui.ex.ui_level(70); ui.run(300); }, 2000, 0.35, true);
-  cost('小伙伴边说边写字', () => { ui.ex.ui_voice(3); ui.ex.ui_level(70); ui.says('从前有一只小兔子，它住在一座圆圆的小山上，每天晚上都要看着月亮睡觉。'); ui.run(300); }, 6000, 0.25, true);
+  cost('小伙伴听', () => { ui.ex.ui_voice(1); ui.ex.ui_level(70); ui.run(300); }, 2000, 0.35, talking);
+  cost('小伙伴边说边写字', () => { ui.ex.ui_voice(3); ui.ex.ui_level(70); ui.says('从前有一只小兔子，它住在一座圆圆的小山上，每天晚上都要看着月亮睡觉。'); ui.run(300); }, 6000, 0.25, talking);
   cost('戳泡泡', () => { ui.ex.ui_voice(0); ui.ex.ui_open(2); ui.run(1200); }, 3000, 0.8);
+  const AT = [[180, 104], [250, 57], [308, 126], [180, 232], [104, 193], [52, 126], [110, 57]], hit = (t) => { const n = t / 99; ui.ex.ui_touch(...AT[(n / 3 | 0) % 7], n % 3 ? 0 : 1); };
+  cost('点星星，一秒点三下', () => { ui.ex.ui_open(6); ui.run(1800); }, 2000, 0.4, hit);
+  cost('连成一幅画', () => {}, 7000, 0.4);
   cost('拔萝卜', () => { ui.ex.ui_open(5); ui.run(1800); }, 3000, 0.3);
   cost('听故事', () => { ui.ex.ui_open(1); ui.run(1200); ui.tap(180, 150); ui.run(900); }, 3000, 0.3);
-  cost('看着照片听它说话', () => { ui.ex.ui_voice(0); ui.ex.ui_open(3); ui.run(6000); ui.ex.ui_voice(3); ui.says('从前有一只小兔子，它住在一座圆圆的小山上，每天晚上都要看着月亮睡觉。'); ui.run(500); }, 6000, 0.25, true);
+  cost('看着照片听它说话', () => { ui.ex.ui_voice(0); ui.ex.ui_open(3); ui.run(6000); ui.ex.ui_voice(3); ui.says('从前有一只小兔子，它住在一座圆圆的小山上，每天晚上都要看着月亮睡觉。'); ui.run(500); }, 6000, 0.25, talking);
 }
 
 // ---------- 7. 念出来的每句话，板子的语音包里都要有录音 ----------

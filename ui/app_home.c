@@ -1,9 +1,9 @@
 /* 桌面：一颗会变身的圆。每一页是一个铺满屏幕的圆东西，没有文字，停下来会念出名字。 */
 #include "ui_internal.h"
 
-enum { P_FRIEND, P_STORY, P_GARDEN, P_GAME, P_ALBUM, P_SHOW, P_COUNT };      /* 晚安时间只留前两页 */
-static const char *const SAY[P_COUNT] = {NULL, "听故事", "拔萝卜", "玩游戏", "看照片", "看动画"};
-static const app_def_t *const APP[P_COUNT] = {NULL, &APP_STORY, &APP_GARDEN, &APP_GAME, &APP_ALBUM, &APP_SHOW};
+enum { P_FRIEND, P_STORY, P_STARS, P_GARDEN, P_GAME, P_ALBUM, P_SHOW, P_COUNT };      /* 晚安时间只留前两页 */
+static const char *const SAY[P_COUNT] = {NULL, "听故事", "点星星", "拔萝卜", "玩游戏", "看照片", "看动画"};
+static const app_def_t *const APP[P_COUNT] = {NULL, &APP_STORY, &APP_STARS, &APP_GARDEN, &APP_GAME, &APP_ALBUM, &APP_SHOW};
 
 static lv_obj_t *pager, *dots[P_COUNT], *low;
 static int last;      /* 从应用回来时停在原来那一页 */
@@ -37,6 +37,11 @@ static void build(lv_obj_t *page, int i)
         for (int k = 0; k < 3; k++) loop(ui_img(page, art(ART_STAR), AT[k].x - 18, AT[k].y - 18), twinkle, 255, 60, 700 + k * 260, 300);
         break;
     }
+    case P_STARS:
+        ui_img(page, art(ART_HOME_GLOBE), 0, 0);
+        loop(ui_img(page, art(ART_STAR), 272, 64), twinkle, 255, 60, 760, 300);
+        loop(ui_img(page, art(ART_HEART), 164, 62), ui_anim_y, 62, 48, 1000, 0);
+        break;
     case P_GARDEN:
         ui_img(page, art(ART_HOME_BASKET), 0, 0);
         loop(ui_img(page, art(ART_HEART), 226, 90), ui_anim_y, 90, 78, 900, 0);

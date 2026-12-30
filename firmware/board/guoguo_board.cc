@@ -246,12 +246,12 @@ private:
     void InitializeTools() {
         auto& mcp = McpServer::GetInstance();
         mcp.AddTool("self.toy.open_app",
-                    "打开玩具里的应用。孩子说想听故事、拔萝卜、玩游戏、看照片、看动画片或者回家时调用。"
-                    "app 只能是 story（故事）、garden（拔萝卜）、game（戳泡泡游戏）、album（照片）、show（动画）、home（主页）。"
+                    "打开玩具里的应用。孩子说想听故事、点星星、拔萝卜、玩游戏、看照片、看动画片或者回家时调用。"
+                    "app 只能是 story（故事）、stars（点星星和爱心）、garden（拔萝卜）、game（戳泡泡游戏）、album（照片）、show（动画）、home（主页）。"
                     "调用后只说一句简短的话，比如\"好呀，我们去听故事\"，应用会在你说完后打开。",
                     PropertyList({Property("app", kPropertyTypeString)}), [this](const PropertyList& p) -> ReturnValue {
                         const auto app = p["app"].value<std::string>();
-                        for (const char* known : {"story", "garden", "game", "album", "show", "home"}) {
+                        for (const char* known : {"story", "stars", "garden", "game", "album", "show", "home"}) {
                             if (app != known) continue;
                             display_->OpenAfterTalking(app);
                             return true;

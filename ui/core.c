@@ -5,7 +5,7 @@
 const kids_host_t *H;
 ui_state_t S = {.set = {60, 40, 20 * 60 + 30, 0, 75, 1}, .st = {.battery = -1, .minute = -1}};
 
-static const app_def_t *const APPS[] = {&APP_HOME, &APP_STORY, &APP_GARDEN, &APP_GAME, &APP_ALBUM, &APP_SHOW, &APP_PARENT};
+static const app_def_t *const APPS[] = {&APP_HOME, &APP_STORY, &APP_STARS, &APP_GARDEN, &APP_GAME, &APP_ALBUM, &APP_SHOW, &APP_PARENT};
 static const app_def_t *cur, *next;
 static lv_obj_t *root, *iris, *visit, *buddy, *notice;      /* visit：被喊来的小伙伴；buddy：点了回桌面的那个 */
 static void (*iris_mid)(void);
