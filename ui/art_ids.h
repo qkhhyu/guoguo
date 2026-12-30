@@ -78,6 +78,7 @@ typedef enum {
     ART_ICON_FRIEND,
     ART_ICON_WIFI,
     ART_ICON_MEDIA,
+    ART_ICON_ABOUT,
     ART_LOW_BATTERY,
     ART_STORY_0,
     ART_STORY_1,

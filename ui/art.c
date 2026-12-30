@@ -1,5 +1,5 @@
 /* 图片。图包在 Flash 里是压缩的，用到哪张就把哪张解开，放进外部内存。
- * 总量超过上限时，丢掉最久没用、屏幕上也没有的，下次用到再解。 */
+ * 总量超过上限，或者内存不够时，丢掉最久没用、屏幕上也没有的，下次用到再解。 */
 #include <string.h>
 #include <src/misc/cache/instance/lv_image_cache.h>
 #include "ui_internal.h"
@@ -72,12 +72,20 @@ static bool drop_one(void)
     return true;
 }
 
+void *ui_big(size_t bytes)
+{
+    void *p = H->alloc_big(bytes);
+    while (!p && drop_one()) p = H->alloc_big(bytes);
+    return p;
+}
+
+bool kids_ui_spare(void) { return drop_one(); }
+
 static void load(item_t *m)
 {
     const uint32_t bytes = m->dsc.data_size;
     while (held + bytes > LIMIT && drop_one()) {}
-    uint8_t *px = H->alloc_big(bytes);
-    while (!px && drop_one()) px = H->alloc_big(bytes);
+    uint8_t *px = ui_big(bytes);
     if (!px) return;      /* 没有内存就先空着，LVGL 会跳过它 */
     if (!unpack(m->packed, m->packed + m->size, px, bytes)) { H->free_big(px); return; }
     m->dsc.data = px;

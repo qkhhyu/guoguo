@@ -192,13 +192,60 @@ const buddy = (ui) => { const [r, g, b] = ui.rgb().subarray((350 * 360 + 180) * 
   sheet(dir + '3-media-voice.png', shots);
 }
 
+// ---------- 3b. 照片：平时铺满圆屏，一个点对一个点；按住 3 秒看完整的一张 ----------
+{
+  const ui = await boot(), shots = [], snap = () => shots.push(ui.rgb()), hearts = () => ui.log.filter(l => l[0] === 'sfx' && l[1] === 3).length;
+  const SIZES = [[360, 480], [480, 360], [360, 360], [360, 800], [1080, 360], [1080, 240], [360, 360]], CORNER = [0xF800, 0x07E0, 0x001F, 0xFFE0];      // 四个角涂红、绿、蓝、黄。最后一张是以前的网页裁好的圆
+  const photos = SIZES.map(([w, h], i) => {
+    const p = ui.ex.ui_alloc(w * h * 2), px = new Uint16Array(ui.ex.memory.buffer, p, w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const edge = (x < 40 || x >= w - 40) && (y < 40 || y >= h - 40), cut = i === 6 && Math.hypot(x - 179.5, y - 179.5) > 180;
+      px[y * w + x] = cut ? 0 : edge ? CORNER[(x >= 40) + 2 * (y >= 40)] : 0x4208 + (Math.imul(x * 7919 + y * 104729 + i, 2654435761) >>> 16 & 0x39E7);      // 每个点颜色都不同，错一个点也看得出来
+    }
+    ui.ex.ui_photo(i, p, w, h);
+    return px.slice();
+  });
+  const N = SIZES.length, frame = () => new Uint16Array(ui.ex.memory.buffer, ui.ex.ui_fb(), 129600).slice(), equal = (a, b) => a.every((v, i) => v === b[i] || Math.hypot(i % 360 - 179.5, (i / 360 | 0) - 179.5) > 179);
+  ui.ex.ui_own(N); ui.run(100); ui.ex.ui_open(3); ui.run(6000);
+  const press = (ms) => { ui.ex.ui_touch(180, 150, 1); ui.run(ms); }, lift = () => { ui.ex.ui_touch(180, 150, 0); ui.run(66); };
+  let sharp = true, whole = '', back = true, stays = true, silent = true;
+  for (let i = 0; i < N; i++) {
+    const [w, h] = SIZES[i], full = frame();
+    if (Math.min(w, h) === 360) { const left = (w - 360) / 2, top = Math.round((h - 360) * .42); for (let y = 0; y < 360; y++) for (let x = 0; x < 360; x++) if (Math.hypot(x - 179.5, y - 179.5) < 179) sharp &&= full[y * 360 + x] === photos[i][(y + top) * w + x + left]; }
+    snap(); press(3300); lift(); ui.run(6000); snap();
+    const f = frame(); let x0 = 360, x1 = 0, y0 = 360, y1 = 0, out = 0;
+    for (let k = 0; k < 129600; k++) if (f[k]) { const x = k % 360, y = k / 360 | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); out += Math.hypot(x - 179.5, y - 179.5) > 179.5; }
+    const k = (x1 - x0) / w, seen = [[20, 20], [w - 20, 20], [20, h - 20], [w - 20, h - 20]].every(([x, y], c) => { const v = f[Math.round(y0 + y * k - .5) * 360 + Math.round(x0 + x * k - .5)], want = CORNER[c]; return Math.abs((v >> 11) - (want >> 11)) < 6 && Math.abs((v >> 5 & 63) - (want >> 5 & 63)) < 12 && Math.abs((v & 31) - (want & 31)) < 6; });
+    if (i === N - 1) { stays = equal(f, full); break; }
+    if (out || !seen || Math.abs((y1 - y0) - h * k) > 1 + h / w || Math.abs(x0 + x1 - 360) > 1 || Math.abs(y0 + y1 - 360) > 1) whole += ` 第 ${i + 1} 张 ${x1 - x0}×${y1 - y0}`;
+    const n = hearts(); ui.tap(180, 150); ui.run(6000); silent &&= hearts() === n; back &&= equal(frame(), full);
+    ui.swipe(-190); ui.run(300);
+  }
+  ok('照片铺满时一个点对一个点，没有缩放过', sharp);
+  ok('按住 3 秒是完整的一张：四个角都在圆里，长宽比不变，周围是黑的', !whole, whole);
+  ok('点一下放回来，和原来一样，这一下不冒爱心', back && silent);
+  ok('以前裁好的圆照片，按住也不变', stays);
+  ui.swipe(-190); ui.run(6000);
+  const full = frame(), n = hearts(); press(300); const early = hearts() - n; ui.run(200); const soon = hearts() - n; ui.run(2300); lift(); const late = hearts() - n; ui.run(6000);
+  ok('手指还没抬起来就冒爱心；按 2.8 秒也不会变成整张', early === 0 && soon === 1 && late === 1 && equal(frame(), full), `${early} ${soon} ${late}`);
+  press(3300); lift(); ui.run(600); const small = !equal(frame(), full); ui.swipe(-190); ui.swipe(190); ui.run(6000);
+  ok('看着整张往后翻，再翻回来又是铺满的', small && equal(frame(), full));
+  const said = () => ui.said().at(-1), before = said();
+  press(3300); for (let x = 170; x >= 20; x -= 30) { ui.ex.ui_touch(x, 150, 1); ui.run(33); } ui.ex.ui_touch(20, 150, 0); ui.run(700);
+  ok('按久了手不抬起来，接着划也能翻页', before === '自己放的照片 1' && said() === '自己放的照片 2', `${before} ${said()}`);
+  ui.ex.ui_open(0); ui.run(1000); const held = ui.ex.ui_art_used(), mem = ui.ex.ui_mem_used();
+  for (let i = 0; i < 8; i++) { ui.ex.ui_open(3); ui.run(900); if (i % 2) { press(3300); lift(); } if (i % 3) { press(3100); } ui.ex.ui_open(0); ui.run(1000); lift(); }
+  ok('反复打开、缩小、中途离开，内存都还回去', ui.ex.ui_art_used() === held && Math.abs(ui.ex.ui_mem_used() - mem) < 1024, `图片 ${ui.ex.ui_art_used() - held}，界面 ${ui.ex.ui_mem_used() - mem} 字节`);
+  sheet(dir + '3-photo.png', shots, 4);
+}
+
 // ---------- 4. 家长设置 ----------
 // 圆圈上的按钮：角度从右边起顺时针
 const around = (ui, r, deg) => { const a = deg * Math.PI / 180; ui.tap(Math.round(180 + r * Math.cos(a)), Math.round(180 + r * Math.sin(a))); ui.run(100); };
 const digit = (ui, d) => around(ui, 143, 135 + (d + 9) % 10 * 30);
 const door = (ui) => { ui.tap(180, 60, 1700); ui.run(900); };
 const enter = (ui) => { door(ui); const [, a, b] = ui.texts().match(/(\d)×(\d)/), n = a * b; digit(ui, n / 10 | 0); digit(ui, n % 10); ui.run(900); };
-const RING = { 声音: 150, 亮度: 198, 时间: 246, 伙伴: 294, 网络: 342, 内容: 30 }, open = (ui, name) => { around(ui, 127, RING[name]); ui.run(100); };
+const RING = { 声音: 150, 亮度: 190, 时间: 230, 伙伴: 270, 网络: 310, 内容: 350, 关于: 30 }, open = (ui, name) => { around(ui, 127, RING[name]); ui.run(100); };
 const qr = (ui) => { const f = ui.rgb(), px = new Uint8ClampedArray(360 * 360 * 4); for (let i = 0; i < 129600; i++) { px.set(f.subarray(i * 3, i * 3 + 3), i * 4); px[i * 4 + 3] = 255; } return jsQR(px, 360, 360)?.data; };
 {
   const ui = await boot(), shots = [], snap = () => shots.push(ui.rgb());
@@ -219,6 +266,7 @@ const qr = (ui) => { const f = ui.rgb(), px = new Uint8ClampedArray(360 * 360 * 
   const names = ['最大音量', '屏幕亮度', '每天玩多久', '晚安时间'], ids = [];
   let titles = true;
   for (const n of names) { titles &&= ui.texts().includes(n); turn(); ids.push(saved()); if (n !== names[0]) snap(); ui.tap(254, 262); ui.run(100); }
+  ok('调完音量松手，用新的音量说一声；别的转盘不出声', ui.said().filter(s => s === '嘿哟！').length === 1);
   ok('四个转盘能转、能保存，箭头挨个翻', titles && ids.join() === '0,4,1,2' && ui.texts().includes(names[0]), ids.join());
   ui.tap(106, 262); ui.run(100);
   ok('左箭头往回翻', ui.texts().includes(names[3]));
@@ -255,10 +303,16 @@ const qr = (ui) => { const f = ui.rgb(), px = new Uint8ClampedArray(360 * 360 * 
   ui.ex.ui_no_card(); ui.run(100); snap();
   ok('没插存储卡时说清楚', ui.texts().includes('没有存储卡'));
   ui.tap(...HOME); ui.run(200);
+  const version = readFileSync(new URL('../ui/version.h', import.meta.url), 'utf8').match(/GUOGUO_VERSION "(.+)"/)[1], says = () => ui.texts().split('\n').join(' ');
+  ui.ex.ui_own(3); open(ui, '关于'); ui.run(200); snap();
+  ok('关于：看得到版本号、日期、小智版本、存储卡和网络地址', ['果果 ' + version, '2026-12-29 18:30', '2.6.1', '还能放 29.1 GB', '故事 3 照片 3', '192.168.1.23'].every(s => says().includes(s)), says());
+  ui.tap(...HOME); ui.run(200); ui.ex.ui_own(0);
   ui.ex.ui_status(-1, 0, -1, 0); ui.run(1100); snap();
   ok('读不到电量和时间也不乱显示', !/\d/.test(ui.texts()), ui.texts().replace(/\n/g, ' '));
   open(ui, '内容'); snap();
   ok('没连上网时，先请大人去连网', ui.texts().includes('还没连上网') && did('transfer') === '1|0|1|0');
+  ui.tap(...HOME); ui.run(200); open(ui, '关于'); ui.run(200); snap();
+  ok('没插卡、没连网，关于里也写清楚', says().includes('没有插') && says().includes('没连上网'), says());
   ui.tap(...HOME); ui.run(200); ui.ex.ui_bedtime(1); ui.run(900);
   ok('大人正在设置时，到了晚安时间也不赶他走', ui.app() === 'parent');
   ui.tap(...HOME); ui.run(900);
@@ -329,6 +383,7 @@ const qr = (ui) => { const f = ui.rgb(), px = new Uint8ClampedArray(360 * 360 * 
   const list = (app, n) => { ui.ex.ui_open(app); ui.run(1000); const k = ui.said().length - 1; for (let i = 0; i < n; i++) { snap(); ui.swipe(-190); if (app === 4) ui.run(2600); } return since(k); };
   ok('空卡也有三个故事', list(1, 3).join('|') === '小兔子的月亮灯|小猪盖房子|小青蛙学唱歌|小兔子的月亮灯', since(0).join('、'));
   ok('空卡也有三张照片', list(3, 3).join('|').endsWith('生日快乐|海边堆城堡|窗边的橘猫'));
+  for (let i = 0; i < 3; i++) { ui.tap(180, 150, 3400); ui.run(4500); snap(); ui.swipe(-190); }      // 按住 3 秒，完整的一张
   ui.ex.ui_open(4); ui.run(2500);
   const same = () => { const f = ui.rgb(); ui.run(500); return f.equals(ui.rgb()); };
   ok('空卡也有动画在动', !same());
@@ -337,6 +392,8 @@ const qr = (ui) => { const f = ui.rgb(), px = new Uint8ClampedArray(360 * 360 * 
   ui.ex.ui_own(2);
   ok('家长放的故事排在前面，自带的接在后面', list(1, 5).join('|') === '自己放的故事 1|自己放的故事 2|小兔子的月亮灯|小猪盖房子|小青蛙学唱歌|自己放的故事 1');
   ok('家长放了照片，就只看自己家的', list(3, 2).join('|').endsWith('自己放的照片 2|自己放的照片 1'));
+  ui.ex.ui_own(5); ui.ex.ui_open(1); ui.run(1000); ui.ex.ui_open(3); ui.run(1000); ui.swipe(190); ui.ex.ui_own(0); ui.swipe(-190); ui.swipe(190); ui.tap(180, 180, 3400); ui.run(500);
+  ok('正看着的时候照片变少了，也不会出错', ui.app() === 'album' && ui.said().at(-1) === '生日快乐', ui.said().at(-1));
   sheet(dir + '5-content.png', shots, 6);
 }
 
@@ -354,8 +411,12 @@ const qr = (ui) => { const f = ui.rgb(), px = new Uint8ClampedArray(360 * 360 * 
   const face = () => { ui.ex.ui_open(3); ui.run(1500); return ui.rgb(); }, f0 = face();
   for (const t of [1, 2, 0, 1, 2, 0]) { ui.ex.ui_theme(t); ui.run(1000); ui.ex.ui_bedtime(1); ui.run(1000); ui.ex.ui_bedtime(0); ui.run(1000); lap(); }
   const mb = (n) => (n / 1048576).toFixed(2) + ' MB';
-  ok('图片内存不超过 4 MB', ui.ex.ui_art_peak() <= 4 * 1048576, `当前 ${mb(ui.ex.ui_art_used())}，峰值 ${mb(ui.ex.ui_art_peak())}`);
+  ok('图片内存不超过 4.5 MB：插画 4 MB，加上正在看的两张照片', ui.ex.ui_art_peak() <= 4.5 * 1048576, `当前 ${mb(ui.ex.ui_art_used())}，峰值 ${mb(ui.ex.ui_art_peak())}`);
   ok('丢掉又重新解开的图没有变样', face().equals(f0));
+  // 板子上能给图片用的内存时多时少。不够时照片和插画互相让位，画面不能缺东西
+  const tour = async (limit) => { const u = await boot(), out = []; if (limit) u.ex.ui_art_limit(limit); u.run(1000); for (const t of [0, 1, 2]) { u.ex.ui_theme(t); u.run(1000); for (const a of [3, 1, 5, 4, 2, 0]) { u.ex.ui_open(a); u.run(1500); out.push(u.rgb()); if (a !== 2 && a !== 5) { u.swipe(-190); u.run(1500); out.push(u.rgb()); } } } return [out, u.ex.ui_art_peak()]; };
+  const [[roomy], [tight, top]] = await Promise.all([tour(0), tour(2 * 1048576)]);
+  ok('图片内存只有 2 MB 时，画面也和平时一样', top <= 2 * 1048576 && tight.every((f, i) => f.equals(roomy[i])), `${tight.length} 个画面，峰值 ${mb(top)}`);
   ui.ex.ui_open(0); ui.run(1500);
   const cost = (name, setup, ms, limit, level) => {
     setup(); const px = []; for (let t = 0; t < ms; t += 99) { if (level) ui.ex.ui_level(20 + (t * 37) % 80); px.push(...ui.run(99)); } const avg = px.reduce((a, b) => a + b, 0) / px.length;

@@ -23,7 +23,6 @@
 
 static constexpr size_t kChunk = 8 * 1024;
 static constexpr int kMaxWrong = 20;
-static constexpr long kMaxImage = 400 * 1024;      // 和 content.cc 能解码的大小一致
 
 static uint32_t Seconds() { return static_cast<uint32_t>(esp_timer_get_time() / 1000000); }
 static std::string Full(const std::string& path) { return std::string(Content::kRoot) + "/" + path; }
@@ -185,9 +184,12 @@ esp_err_t Transfer::Get(httpd_req_t* req) {
     if (fd < 0) return Fail(req, "404 Not Found", "没有这个文件");
     httpd_resp_set_type(req, IsImage(path) ? "image/jpeg" : Ends(path, ".mp3") ? "audio/mpeg" : "audio/wav");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    int32_t left = lseek(fd, 0, SEEK_END);
+    if (IsImage(path)) left = Content::Front(fd, left);      // 后面是给玩具看的，手机用不着
+    lseek(fd, 0, SEEK_SET);
     auto* buf = static_cast<char*>(heap_caps_malloc(kChunk, MALLOC_CAP_DMA));
     esp_err_t err = buf ? ESP_OK : ESP_ERR_NO_MEM;
-    for (ssize_t n; err == ESP_OK && !t.stopping_ && (n = read(fd, buf, kChunk)) > 0;) err = httpd_resp_send_chunk(req, buf, n);
+    for (ssize_t n; err == ESP_OK && !t.stopping_ && (n = read(fd, buf, std::min<size_t>(kChunk, left))) > 0; left -= n) err = httpd_resp_send_chunk(req, buf, n);
     heap_caps_free(buf);
     close(fd);
     return err == ESP_OK && !t.stopping_ ? httpd_resp_send_chunk(req, nullptr, 0) : ESP_FAIL;
@@ -200,7 +202,7 @@ esp_err_t Transfer::Put(httpd_req_t* req) {
     const std::string path = Query(req, "path");
     const size_t size = req->content_len;
     if (!Allowed(path) || size == 0) return Fail(req, "400 Bad Request", "文件名不行，换一个试试");
-    if (IsImage(path) && size > kMaxImage) return Fail(req, "413 Payload Too Large", "图片太大了");
+    if (IsImage(path) && size > Content::kMaxFile) return Fail(req, "413 Payload Too Large", "图片太大了");
     uint64_t total = 0, free = 0;
     esp_vfs_fat_info(Content::kRoot, &total, &free);
     if (size + 1024 * 1024 > free) return Fail(req, "507 Insufficient Storage", "存储卡满了，先删掉一些");

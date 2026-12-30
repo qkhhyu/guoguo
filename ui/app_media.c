@@ -1,24 +1,35 @@
 /* 相册和小剧场 */
 #include "ui_internal.h"
 
-/* ---------- 相册：横滑看照片，点一下送爱心。照片铺满整个屏幕，小伙伴待几秒就躲起来，点一下照片又回来 ---------- */
+/* ---------- 相册：横滑看照片，点一下送爱心。照片铺满整个屏幕，小伙伴待几秒就躲起来，点一下照片又回来。
+ * 按住 3 秒，照片缩成完整的一张，再点一下放回来。这是给大人看的：竖着拍的照片铺满时，上下和四个角看不到。
+ * 不用两指捏合，因为屏幕只认得一根手指；也不用点一下，孩子翻照片时太容易误触 ---------- */
 static lv_obj_t *album, *photos;
 static lv_timer_t *reader;
 static int ahead;      /* 旁边两张读了几张 */
 
 static void heart_done(lv_anim_t *a) { lv_obj_delete_async(a->var); }
 
+static lv_obj_t *shown(void) { return lv_obj_get_child(pager_page(photos), 0); }
+
 static void photo_tap(int i, lv_point_t p)
 {
     LV_UNUSED(i);
-    H->sfx(KIDS_SFX_STAR);
     ui_full_screen(true);
+    if (photo_zoom(shown(), false)) { H->sfx(KIDS_SFX_SWIPE); return; }
+    H->sfx(KIDS_SFX_STAR);
     for (int k = 0; k < 4; k++) {
         const int x = LV_CLAMP(40, p.x, 320) - 24 + (int)lv_rand(0, 90) - 45, y = LV_CLAMP(110, p.y, 300) - 24;
         ui_anim(ui_img(album, art(ART_HEART), x, y), ui_anim_y, y, y - (int)lv_rand(90, 160), (int)lv_rand(700, 1100), k * 70, NULL, heart_done);
     }
 }
-static void photo_build(lv_obj_t *page, int i) { ui_img(page, media_cover(KIDS_PHOTO, i), 0, 0); }
+static void photo_hold(int i, lv_point_t p)
+{
+    LV_UNUSED(i);
+    LV_UNUSED(p);
+    if (photo_zoom(shown(), true)) H->sfx(KIDS_SFX_SWIPE);
+}
+static void photo_build(lv_obj_t *page, int i) { photo_create(page, KIDS_PHOTO, i); }
 static void photo_settle(int i) { ahead = 0; media_announce(KIDS_PHOTO, i); }
 
 /* 趁孩子没碰屏幕，先把左右两张读好，滑过去就不用等。先提一下正在看的这张，免得它被挤掉 */
@@ -35,7 +46,8 @@ static void album_open(lv_obj_t *root)
 {
     album = root;
     H->sfx(KIDS_SFX_SHUTTER);
-    const pager_def_t def = {.count = media_count(KIDS_PHOTO), .build = photo_build, .settle = photo_settle, .tap = photo_tap};
+    const pager_def_t def = {.count = media_count(KIDS_PHOTO), .build = photo_build, .settle = photo_settle, .tap = photo_tap,
+                             .hold = photo_hold, .hold_ms = 3000, .tap_ms = 400};      /* 不到半秒就冒爱心，孩子看到了会松手，不会一直按到 3 秒 */
     photos = pager_create(root, &def, 0);
     ahead = 0;
     reader = lv_timer_create(read_ahead, 200, NULL);

@@ -45,6 +45,8 @@ static void act(lv_obj_t *stage, int i)
 
 /* ---------- 家长放的排在前面，自带的接在后面 ---------- */
 static int own(kids_media_t k) { return H->count(k); }
+/* 家长刚删掉几个时，正开着的应用还记着原来的个数。取余数，就不会超出去 */
+#define BUILTIN(names) names[(i - n) % COUNT(names)]
 
 int media_count(kids_media_t k)
 {
@@ -56,21 +58,21 @@ const lv_image_dsc_t *media_cover(kids_media_t k, int i)
 {
     const int n = own(k);
     if (i < n) return H->cover(k, i);
-    return art((k == KIDS_STORY ? ART_STORY_0 : ART_PHOTO_0) + i - n);
+    return art((k == KIDS_STORY ? ART_STORY_0 : ART_PHOTO_0) + (i - n) % COUNT(PHOTO));
 }
 
 void media_announce(kids_media_t k, int i)
 {
     const int n = own(k);
     if (i < n) H->announce(k, i);
-    else H->say((k == KIDS_STORY ? STORY : k == KIDS_PHOTO ? PHOTO : SHOW)[i - n]);
+    else H->say(k == KIDS_STORY ? BUILTIN(STORY) : k == KIDS_PHOTO ? BUILTIN(PHOTO) : BUILTIN(SHOW));
 }
 
 void media_play(kids_media_t k, int i, kids_cmd_t cmd)
 {
     const int n = own(k);
     if (i < n) { H->media(k, i, cmd); return; }
-    if (k == KIDS_STORY) { H->read(TALE[i - n], cmd); return; }
+    if (k == KIDS_STORY) { H->read(BUILTIN(TALE), cmd); return; }
     lv_anim_t *a = actor ? lv_anim_get(actor, moving) : NULL;
     if (!a) return;
     if (cmd == KIDS_PLAY) lv_anim_resume(a);

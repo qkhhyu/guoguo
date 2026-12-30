@@ -14,7 +14,7 @@ IMPORT(setting) void js_setting(int id, int value);
 IMPORT(event) void js_event(const char *name, int on);
 
 static uint16_t fb[SCR * SCR];
-static uint32_t now, dirty_px, art_bytes, art_peak;
+static uint32_t now, dirty_px, art_bytes, art_peak, art_limit = UINT32_MAX;
 static lv_point_t touch;
 static bool down, playing;
 static int own, story_ms, status_ms;
@@ -28,7 +28,8 @@ static void announce(kids_media_t k, int i)
     lv_snprintf(s, sizeof(s), "自己放的%s %d", k == KIDS_STORY ? "故事" : "照片", i + 1);
     js_say(s);
 }
-static const lv_image_dsc_t *cover(kids_media_t k, int i) { LV_UNUSED(k); LV_UNUSED(i); return kids_ui_blank_cover(); }
+static lv_image_dsc_t shots[8];      /* 自动检查时放进来的照片 */
+static const lv_image_dsc_t *cover(kids_media_t k, int i) { return k == KIDS_PHOTO && i < 8 && shots[i].data ? &shots[i] : kids_ui_blank_cover(); }
 static void read_tale(const char *tale, kids_cmd_t cmd)
 {
     js_say(cmd == KIDS_PLAY ? tale : "");
@@ -83,13 +84,23 @@ static void transfer(bool on)
     soon(on ? transfer_starting : NULL, 100, 1);
 }
 
+static void about_ready(lv_timer_t *t)
+{
+    LV_UNUSED(t);
+    static const kids_about_t info = {.built = "2026-12-29 18:30", .xiaozhi = "2.6.1", .address = "192.168.1.23", .card_mb = 29800};
+    static const kids_about_t bare = {.built = "2026-12-29 18:30", .xiaozhi = "2.6.1", .address = "", .card_mb = -1};
+    later = NULL;
+    kids_ui_about(status.signal ? &info : &bare);
+}
+static void about(void) { soon(about_ready, 60, 1); }
+
 static void sfx(kids_sfx_t id) { js_sfx((int)id); }
 static void setting(kids_setting_t id, int v) { js_setting((int)id, v); }
 
 /* 大块内存：记下用了多少，好知道板子上够不够 */
 static void *alloc_big(size_t bytes)
 {
-    size_t *p = aligned_alloc(16, (bytes + 31) & ~(size_t)15);
+    size_t *p = art_bytes + bytes > art_limit ? NULL : aligned_alloc(16, (bytes + 31) & ~(size_t)15);
     if (!p) return NULL;
     p[0] = bytes;
     art_bytes += (uint32_t)bytes;
@@ -124,7 +135,7 @@ EXPORT(ui_alloc) void *ui_alloc(int n) { return aligned_alloc(16, (size_t)(n + 1
 EXPORT(ui_boot) void ui_boot(const void *art_bin, const void *font_bin, uint32_t seed)
 {
     static const kids_host_t host = {.say = js_say, .sfx = sfx, .talk = js_talk, .hang_up = js_hang_up, .read = read_tale, .count = count, .announce = announce, .cover = cover,
-                                     .media = media, .show_view = show_view, .setting = setting, .wifi_setup = wifi_setup, .transfer = transfer,
+                                     .media = media, .show_view = show_view, .setting = setting, .wifi_setup = wifi_setup, .transfer = transfer, .about = about,
                                      .alloc_big = alloc_big, .free_big = free_big};
     lv_init();
     lv_tick_set_cb(tick);
@@ -168,6 +179,11 @@ EXPORT(ui_theme) void ui_theme(int i) { kids_ui_theme(THEMES[i].id); }
 EXPORT(ui_code) void ui_code(int on) { if (on) kids_ui_activation("580316"); else kids_ui_notice(NULL); }
 EXPORT(ui_hotspot) void ui_hotspot(int on) { if (on) kids_ui_hotspot("Xiaozhi-1234"); else kids_ui_notice(NULL); }
 EXPORT(ui_own) void ui_own(int n) { own = n; }      /* 假装家长放了 n 个故事和 n 张照片 */
+EXPORT(ui_photo) void ui_photo(int i, const void *px, int w, int h)      /* 第 i 张照片，颜色是 RGB565 */
+{
+    shots[i] = (lv_image_dsc_t){.header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .w = (uint32_t)w, .h = (uint32_t)h, .stride = (uint32_t)w * 2},
+                                .data = px, .data_size = (uint32_t)(w * h * 2)};
+}
 EXPORT(ui_no_card) void ui_no_card(void) { soon(NULL, 0, 0); kids_ui_transfer(NULL, NULL); }
 EXPORT(ui_status) void ui_status(int battery, int charging, int minute, int signal)
 {
@@ -178,6 +194,7 @@ EXPORT(ui_status) void ui_status(int battery, int charging, int minute, int sign
 }
 EXPORT(ui_art_used) uint32_t ui_art_used(void) { return art_bytes; }
 EXPORT(ui_art_peak) uint32_t ui_art_peak(void) { return art_peak; }
+EXPORT(ui_art_limit) void ui_art_limit(uint32_t bytes) { art_limit = bytes; }      /* 假装内存只有这么多 */
 EXPORT(ui_offline) void ui_offline(int on) { kids_ui_offline(on); }
 EXPORT(ui_bedtime) void ui_bedtime(int on) { kids_ui_bedtime(on); }
 EXPORT(ui_time_up) void ui_time_up(int on) { kids_ui_time_up(on); }

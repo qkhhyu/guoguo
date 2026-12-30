@@ -75,6 +75,12 @@ const wanted = new Map();
 for (const [dir, ext] of [['firmware/board', /./], ['ui', /\.[ch]$/], ['build/fonts', /\.c$/], ['build/web', /\.h$/]])
   for (const f of readdirSync(at(dir))) if (ext.test(f)) wanted.set(f, at(dir, f));
 for (const f of ['font.bin', 'art.bin', 'voice.bin']) wanted.set(f, at('build', f));
+// “关于”里的日期：哪个文件变了才换成现在，没变就还是同一版
+const sum = createHash('sha256').update(readFileSync(at('tools/firmware.mjs'))), built = at('build/built.h');
+for (const [f, src] of wanted) sum.update(f).update(readFileSync(src));
+const id = sum.digest('hex'), now = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace('T', ' ');
+if (!existsSync(built) || !readFileSync(built, 'utf8').includes(id)) writeFileSync(built, `// ${id}\n#pragma once\n#define GUOGUO_BUILT "${now}"\n`);
+wanted.set('built.h', built);
 for (const f of readdirSync(BOARD)) if (!wanted.has(f)) rmSync(join(BOARD, f));
 for (const [f, src] of wanted) {      // 内容没变就不动，避免无谓的重新编译
   const dst = join(BOARD, f), data = readFileSync(src);

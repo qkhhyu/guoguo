@@ -9,7 +9,7 @@
 #define INK 0x3A1D10
 #define SOFT 0x8A6A50
 
-enum { P_VOLUME, P_BRIGHT, P_MINUTES, P_BEDTIME, DIALS, P_FRIEND = DIALS, P_NET, P_MEDIA, P_RING, P_GATE };
+enum { P_VOLUME, P_BRIGHT, P_MINUTES, P_BEDTIME, DIALS, P_FRIEND = DIALS, P_NET, P_MEDIA, P_ABOUT, P_RING, P_GATE };
 
 typedef struct { kids_setting_t id; const char *title, *unit; int min, max, step; } dial_t;
 static const dial_t DIAL[DIALS] = {
@@ -20,11 +20,11 @@ static const dial_t DIAL[DIALS] = {
 };
 /* 角度从右边起顺时针，下面留给小伙伴 */
 static const struct { const char *name; art_id_t icon; int page; int16_t angle; } RING[] = {
-    {"声音", ART_ICON_SOUND, P_VOLUME, 150}, {"亮度", ART_ICON_SUN, P_BRIGHT, 198}, {"时间", ART_ICON_CLOCK, P_MINUTES, 246},
-    {"伙伴", ART_ICON_FRIEND, P_FRIEND, 294}, {"网络", ART_ICON_WIFI, P_NET, 342}, {"内容", ART_ICON_MEDIA, P_MEDIA, 30},
+    {"声音", ART_ICON_SOUND, P_VOLUME, 150}, {"亮度", ART_ICON_SUN, P_BRIGHT, 190}, {"时间", ART_ICON_CLOCK, P_MINUTES, 230}, {"伙伴", ART_ICON_FRIEND, P_FRIEND, 270},
+    {"网络", ART_ICON_WIFI, P_NET, 310}, {"内容", ART_ICON_MEDIA, P_MEDIA, 350}, {"关于", ART_ICON_ABOUT, P_ABOUT, 30},
 };
 
-static lv_obj_t *root_, *title, *value, *unit, *arc, *bars[4], *pal[THEME_COUNT];
+static lv_obj_t *root_, *title, *value, *unit, *arc, *bars[4], *pal[THEME_COUNT], *info_[4];
 static int page, shown;      /* 要去哪一页；画面上现在是哪一页，正在换就是 -1 */
 
 /* ---------- 小工具 ---------- */
@@ -114,9 +114,9 @@ static void ring_refresh(void)
 static void ring_page(void)
 {
     for (size_t i = 0; i < sizeof(RING) / sizeof(RING[0]); i++) {
-        lv_obj_t *b = button(MID + 127 * lv_trigo_cos(RING[i].angle) / 32768, MID + 127 * lv_trigo_sin(RING[i].angle) / 32768, 88, 88, PEACH, open_page, RING[i].page);
-        ui_img(b, art(RING[i].icon), 22, 9);
-        label_in(b, &font_cn_20, INK, 23, RING[i].name);
+        lv_obj_t *b = button(MID + 127 * lv_trigo_cos(RING[i].angle) / 32768, MID + 127 * lv_trigo_sin(RING[i].angle) / 32768, 82, 82, PEACH, open_page, RING[i].page);
+        ui_img(b, art(RING[i].icon), 19, 6);
+        label_in(b, &font_cn_20, INK, 22, RING[i].name);
     }
     arc = NULL;
     if (S.st.battery >= 0) {
@@ -149,6 +149,11 @@ static void turned(lv_event_t *e)
     H->setting(d->id, v);
     dial_refresh();
 }
+static void heard(lv_event_t *e)      /* 调完音量松手，用新的音量说一声 */
+{
+    LV_UNUSED(e);
+    H->say("嘿哟！");
+}
 static void dial_page(void)
 {
     const dial_t *d = &DIAL[page];
@@ -156,6 +161,7 @@ static void dial_page(void)
     lv_arc_set_range(arc, 0, (d->max - d->min) / d->step);
     lv_arc_set_value(arc, (S.set[d->id] - d->min) / d->step);
     lv_obj_add_event_cb(arc, turned, LV_EVENT_VALUE_CHANGED, NULL);
+    if (page == P_VOLUME) lv_obj_add_event_cb(arc, heard, LV_EVENT_RELEASED, NULL);
     text(root_, &font_cn_26, INK, MID, 82, d->title);
     value = text(root_, &font_num_64, T->main, MID, 126, "");
     text(root_, &font_cn_26, SOFT, MID, 194, d->unit);
@@ -287,6 +293,33 @@ void parent_received(int files, int permille)
     lv_label_set_text_fmt(value, "%d", files);
 }
 
+/* ---------- 关于：版本号、存储卡、网络地址 ---------- */
+static void about_page(void)
+{
+    static const char *const NAME[] = {"小智版本", "存储卡", "放进来的", "网络地址"};
+    text(root_, &font_cn_26, INK, MID, 42, "果果 " GUOGUO_VERSION);
+    unit = text(root_, &font_cn_20, SOFT, MID, 77, "");
+    lv_obj_t *card = ui_dot(root_, MID, 180, 292, 136, PEACH);
+    lv_obj_set_style_radius(card, 26, 0);
+    for (int i = 0; i < 4; i++) {
+        lv_obj_align(text(card, &font_cn_20, SOFT, MID, 0, NAME[i]), LV_ALIGN_TOP_LEFT, 20, 12 + i * 29);
+        info_[i] = text(card, &font_cn_20, INK, MID, 0, "");
+        lv_obj_align(info_[i], LV_ALIGN_TOP_RIGHT, -20, 12 + i * 29);
+    }
+    H->about();
+}
+void parent_about(const kids_about_t *a)
+{
+    if (shown != P_ABOUT) return;
+    lv_label_set_text_fmt(unit, "%s%s", a->built, a->quiet ? " 静音版" : "");
+    lv_label_set_text(info_[0], a->xiaozhi);
+    if (a->card_mb >= 1000) lv_label_set_text_fmt(info_[1], "还能放 %d.%d GB", a->card_mb / 1024, a->card_mb % 1024 * 10 / 1024);
+    else if (a->card_mb >= 0) lv_label_set_text_fmt(info_[1], "还能放 %d MB", a->card_mb);
+    else lv_label_set_text_static(info_[1], "没有插");
+    lv_label_set_text_fmt(info_[2], "故事 %d 照片 %d", H->count(KIDS_STORY), H->count(KIDS_PHOTO));
+    lv_label_set_text(info_[3], a->address[0] ? a->address : "没连上网");
+}
+
 /* ---------- 门口的乘法题 ---------- */
 static int answer, typed, misses;
 
@@ -341,6 +374,7 @@ static void build(void *unused)
     else if (page == P_FRIEND) friend_page();
     else if (page == P_NET) net_page();
     else if (page == P_MEDIA) media_page();
+    else if (page == P_ABOUT) about_page();
     else if (page == P_RING) ring_page();
     else gate_page();
     if (page < P_RING) ui_add_friend_button(root_, back);

@@ -23,7 +23,7 @@ lv_obj_t *ui_qr(lv_obj_t *parent, int cx, int cy, int size, const char *text)
     static uint8_t tmp[qrcodegen_BUFFER_LEN_FOR_VERSION(VERSION_MAX)], code[qrcodegen_BUFFER_LEN_FOR_VERSION(VERSION_MAX)];
     if (!qrcodegen_encodeText(text, tmp, code, qrcodegen_Ecc_MEDIUM, 1, VERSION_MAX, qrcodegen_Mask_AUTO, true)) return NULL;
     const int n = qrcodegen_getSize(code), k = size / n, w = n * k;
-    uint16_t *px = H->alloc_big((size_t)(w * w) * 2);
+    uint16_t *px = ui_big((size_t)(w * w) * 2);
     if (!px) return NULL;
     lv_image_dsc_t *d = lv_calloc(1, sizeof(*d));
     for (int y = 0; y < w; y++) for (int x = 0; x < w; x++) px[y * w + x] = qrcodegen_getModule(code, x / k, y / k) ? 0x0000 : 0xFFFF;

@@ -11,6 +11,8 @@ import sys
 from pathlib import Path
 from urllib.parse import quote
 
+from PIL import Image
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tools'))
 import sdcard  # noqa: E402
@@ -20,15 +22,15 @@ BOARD = ROOT / 'firmware/board'
 
 
 def func(file, start):
-    """按大括号配对取出一个函数或结构体"""
-    s = (BOARD / file).read_text('utf-8')
+    """按大括号配对取出一个函数、结构体或表格"""
+    s = (ROOT / file if '/' in file else BOARD / file).read_text('utf-8')
     i = s.index(start)
     depth, j = 0, s.index('{', i)
     while True:
         depth += {'{': 1, '}': -1}.get(s[j], 0)
         j += 1
         if depth == 0:
-            return s[i:j] + (';' if start.startswith('struct') else '') + '\n'
+            return s[i:j] + (';' if start.startswith('struct') or '[' in start else '') + '\n'
 
 
 # 每行一个用例：函数的代号，空格，参数。字节用十六进制写
@@ -39,12 +41,20 @@ code = '''#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <string>
-struct Content { static std::string Title(const std::string&); };
+#include <vector>
+struct Content {
+    static std::string Title(const std::string&);
+    struct Size { uint16_t w, h; };
+''' + re.search(r'    static constexpr int kLongest.*', (BOARD / 'content.h').read_text('utf-8'))[0] + '''
+    static int32_t Front(int fd, int32_t size, Size* dots);
+};
+static std::string tail_;      // 假的文件，只有最后几个字节
+static long pread(int, void* to, size_t n, long at) { return at < 0 || n != tail_.size() ? -1 : (memcpy(to, tail_.data(), n), static_cast<long>(n)); }
 struct MediaPlayer { static uint32_t Hash(const std::string&); };
 struct Transfer { static std::string Decode(const std::string&); static bool Allowed(const std::string&); static std::string Quote(const std::string&); };
 struct Sensors { static int64_t ToSeconds(const uint8_t bcd[7]); static void FromSeconds(int64_t utc, uint8_t bcd[7]); static int Percent(int gauge, int millivolts); };
 ''' + ''.join(func(*f) for f in (
-    ('media_player.cc', 'struct Adpcm'), ('media_player.cc', 'uint32_t MediaPlayer::Hash'), ('content.cc', 'std::string Content::Title'), ('content.cc', 'static void Dither'), ('guoguo_display.cc', 'static std::string SixDigits'), ('guoguo_display.h', 'struct ChatWatch'),
+    ('media_player.cc', 'struct Adpcm'), ('media_player.cc', 'uint32_t MediaPlayer::Hash'), ('content.cc', 'std::string Content::Title'), ('content.cc', 'int32_t Content::Front'), ('ui/photo.c', 'static const uint8_t PATTERN['), ('ui/photo.c', 'void kids_ui_dither'), ('guoguo_display.cc', 'static std::string SixDigits'), ('guoguo_display.h', 'struct ChatWatch'),
     ('transfer.cc', 'std::string Transfer::Decode'), ('transfer.cc', 'bool Transfer::Allowed'), ('transfer.cc', 'std::string Transfer::Quote'),
     ('sensors.cc', 'int64_t Sensors::ToSeconds'), ('sensors.cc', 'void Sensors::FromSeconds'), ('sensors.cc', 'int Sensors::Percent'))) + '''
 static std::string Bytes(const char* s) { std::string out; for (; s[0] && s[1]; s += 2) out += static_cast<char>(strtol(std::string(s, 2).c_str(), nullptr, 16)); return out; }
@@ -66,10 +76,18 @@ int main() {
             case 'S': r = std::to_string(Sensors::ToSeconds(reinterpret_cast<const uint8_t*>(Bytes(s.c_str()).data()))); break;
             case 'F': Sensors::FromSeconds(atoll(s.c_str()), t); r = Hex(std::string(reinterpret_cast<char*>(t), 7)); break;
             case 'P': { int g = 0, mv = 0; sscanf(s.c_str(), "%d %d", &g, &mv); r = std::to_string(Sensors::Percent(g, mv)); break; }
-            case 'C': {      // 一张 24×24 的图
+            case 'C': {      // 一张 24×24 的图，和板子一样分几次：8 行、16 行
                 uint16_t p[576];
-                Dither(reinterpret_cast<const uint8_t*>(Bytes(s.c_str()).data()), p, 24);
+                const std::string rgb = Bytes(s.c_str());
+                for (int y = 0, n = 8; y < 24; y += n, n = 16) kids_ui_dither(reinterpret_cast<const uint8_t*>(rgb.data()) + y * 72, p + y * 24, 24, n, y);
                 for (int c : p) r += std::to_string(c) + ' ';
+                break;
+            }
+            case 'R': {      // 文件多大，最后 8 个字节
+                Content::Size dots = {};
+                tail_ = Bytes(s.c_str() + s.find(' ') + 1);
+                const int front = Content::Front(0, atoi(s.c_str()), &dots);
+                r = std::to_string(front) + ' ' + std::to_string(dots.w) + ' ' + std::to_string(dots.h);
                 break;
             }
             case 'W': {      // 一秒一个字母：l 安静，v 有人说话，u 听懂一句，t 在想，s 它在说。前面加 ! 表示别等太久。答案是第几秒挂断
@@ -151,18 +169,32 @@ def close(got):
     return len(back) == len(wave) and 10 * math.log10(sum(a * a for a in wave) / len(wave) / noise) > 18
 add('V', packed.hex(), '信噪比大于 18 dB', close)
 
-# 照片的颜色：和插画用的办法一致，纯黑、纯白不变，平均颜色也不变
+# 照片的颜色：和插画、电脑工具用的办法一致，纯黑、纯白不变，平均颜色也不变
 pattern = [int(n) for n in re.search(r'const B = \[(.*?)\]', (ROOT / 'tools/art.mjs').read_text('utf-8'), re.S)[1].split(',')]
 noise = random.Random(1)
 def dithered(px):
     q = lambda v, top, i: min(top, math.floor(v * top / 255 + (pattern[i // 24 % 8 * 8 + i % 24 % 8] + 0.5) / 64))
     return ''.join(f'{q(r, 31, i) << 11 | q(g, 63, i) << 5 | q(b, 31, i)} ' for i, (r, g, b) in enumerate(px))
 for px in ([(0, 0, 0)] * 576, [(255, 255, 255)] * 576, [(i % 24 * 11, i // 24 * 11, 255 - i % 24 * 11) for i in range(576)], [tuple(noise.randrange(256) for _ in range(3)) for _ in range(576)]):
+    im = Image.new('RGB', (24, 24))
+    im.putdata(px)
+    assert dithered(px) == ''.join(f'{c} ' for c, in struct.iter_unpack('<H', sdcard.screen(im))), '电脑工具换的颜色不对'
     add('C', bytes(v for p in px for v in p).hex(), dithered(px))
 def smooth(got):
     p = list(map(int, got.split()))
     return all(abs(sum(p_ >> shift & top for p_ in p) / len(p) * 255 / top - v) < 0.7 for shift, top, v in ((11, 31, 200), (5, 63, 101), (0, 31, 77)))
 add('C', bytes((200, 101, 77)).hex() * 576, '平均颜色还是 200, 101, 77', smooth)
+
+# 照片文件分成两段：前面的 JPEG 有多长，后面给玩具看的点有多大。写坏了的，就当整个文件是一张 JPEG
+for size, w, h, tag, front in ((50000 + 480 * 360 * 2 + 8, 480, 360, b'R565', 50000), (9 + 1080 * 360 * 2, 1080, 360, b'R565', 1), (9 + 2, 1, 1, b'R565', 1),
+                               (50000, 480, 360, b'YCC3', 0), (50000, 480, 360, b'R565', 0), (8 + 480 * 360 * 2, 480, 360, b'R565', 0), (50000, 0, 360, b'R565', 0), (50000, 360, 0, b'R565', 0),
+                               (9 + 1088 * 8 * 2, 1088, 8, b'R565', 0), (9 + 1080 * 368 * 2, 1080, 368, b'R565', 0), (50000, 65535, 65535, b'R565', 0), (8, 480, 360, b'R565', 0), (3, 480, 360, b'R565', 0)):
+    add('R', f'{size} {(struct.pack("<HH", w, h) + tag).hex()}', f'{front} {w} {h}' if front else f'{size} 0 0')
+saved = out / 'a.jpg'
+sdcard.save(im, saved)
+data = saved.read_bytes()
+add('R', f'{len(data)} {data[-8:].hex()}', f'{len(data) - 8 - 24 * 24 * 2} 24 24')
+assert Image.open(saved).size == (24, 24), '别的软件要看得到前面那张'
 
 r = subprocess.run([str(out / 'a.exe')], input='\n'.join(f'{k} {t}' for k, t, _, _ in cases).encode(), capture_output=True, check=True)
 got = r.stdout.decode('utf-8').splitlines()

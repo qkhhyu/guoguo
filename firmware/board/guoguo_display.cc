@@ -1,6 +1,7 @@
 #include "guoguo_display.h"
 #include "application.h"
 #include "board.h"
+#include "built.h"
 #include "config.h"
 #include "content.h"
 #include "flash_data.h"
@@ -10,11 +11,13 @@
 #include "settings.h"
 #include "transfer.h"
 
+#include <esp_app_desc.h>
 #include <esp_heap_caps.h>
 #include <esp_log.h>
 #include <esp_lvgl_port.h>
 #include <esp_random.h>
 #include <esp_timer.h>
+#include <esp_vfs_fat.h>
 #include <esp_wifi.h>
 #include <ssid_manager.h>
 #include <wifi_manager.h>
@@ -127,7 +130,12 @@ kids_host_t GuoguoDisplay::MakeHost() {
         self->transfer_wanted_ = on;
         Application::GetInstance().Schedule([on] { self->SwitchTransfer(on); });
     };
-    h.alloc_big = [](size_t bytes) { return heap_caps_aligned_alloc(16, bytes, MALLOC_CAP_SPIRAM); };
+    h.about = [] { Application::GetInstance().Schedule([] { self->ReportAbout(); }); };
+    h.alloc_big = [](size_t bytes) {      // 界面要内存，先请存着的照片让位
+        void* p = Content::Alloc(bytes);
+        while (!p && self->content_->Drop()) p = Content::Alloc(bytes);
+        return p;
+    };
     h.free_big = [](void* p) { heap_caps_free(p); };
     return h;
 }
@@ -171,6 +179,7 @@ void GuoguoDisplay::SetupUI() {
     second_at_ = lv_tick_get();
     lv_timer_create([](lv_timer_t*) { self->Tick(); }, kTickMs, nullptr);
     ready_ = true;
+    ESP_LOGI(TAG, "Guoguo " GUOGUO_VERSION ", built " GUOGUO_BUILT);
     ESP_LOGI(TAG, "UI ready in %d ms. Internal RAM free %u KB (lowest %u KB), PSRAM free %u KB", static_cast<int>((esp_timer_get_time() - begin) / 1000),
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
              static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
@@ -298,11 +307,12 @@ void GuoguoDisplay::WatchChat(bool someone_speaking) {
 }
 
 void GuoguoDisplay::EverySecond() {
-    const bool listening = Application::GetInstance().GetDeviceState() == kDeviceStateListening;
+    const DeviceState state = Application::GetInstance().GetDeviceState();
+    const bool chatting = state == kDeviceStateListening || state == kDeviceStateSpeaking;
     WatchChat(voice_ticks_ >= 3);
-    if (++seconds_ % 10 == 0 || listening) {
+    if (++seconds_ % 10 == 0 || chatting) {      // 它自己说话时，“有人说话”应该接近 0，不然就是听见了自己
         const int mic = codec_->TakeMicPeak(), ref = codec_->TakeRefPeak();
-        if (codec_->input_enabled()) ESP_LOGI(TAG, "%s: mic peak %d, speaker loopback peak %d, human voice %d%%", listening ? "Listening" : "Waiting", mic, ref, voice_ticks_ * 100 / ticks_);
+        if (codec_->input_enabled()) ESP_LOGI(TAG, "%s: mic peak %d, speaker loopback peak %d, human voice %d%%", !chatting ? "Waiting" : state == kDeviceStateListening ? "Listening" : "Speaking", mic, ref, chatting ? voice_ticks_ * 100 / ticks_ : 0);
         ticks_ = voice_ticks_ = 0;
     }
     if (seconds_ % 60 == 0) ESP_LOGI(TAG, "PSRAM free %u KB (lowest %u KB)", static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM) / 1024));
@@ -371,7 +381,10 @@ void GuoguoDisplay::ReportStatus(bool clock_ok, const struct tm& t) {
 void GuoguoDisplay::ChangeSetting(kids_setting_t id, int value) {
     settings_[id] = value;
     unsaved_ |= 1u << id;
-    if (id == KIDS_SET_VOLUME) Application::GetInstance().Schedule([value] { self->codec_->SetMaxVolume(value); });
+    if (id == KIDS_SET_VOLUME) Application::GetInstance().Schedule([value] {
+        self->codec_->SetMaxVolume(value);
+        self->codec_->SetOutputVolume(value);
+    });
     else if (id == KIDS_SET_BRIGHT) Board::GetInstance().GetBacklight()->SetBrightness(static_cast<uint8_t>(value));
 }
 
@@ -395,6 +408,17 @@ void GuoguoDisplay::SwitchTransfer(bool on) {
     auto files = content_->Scan();
     DisplayLockGuard lock(this);
     content_->Use(std::move(files));
+}
+
+// 也在主任务里做：看存储卡还剩多少，可能要等一会儿
+void GuoguoDisplay::ReportAbout() {
+    uint64_t total = 0, free = 0;
+    const bool card = content_->card() && esp_vfs_fat_info(Content::kRoot, &total, &free) == ESP_OK;
+    auto& wifi = WifiManager::GetInstance();
+    const std::string address = wifi.IsConnected() ? wifi.GetIpAddress() : "";
+    const kids_about_t info = {.built = GUOGUO_BUILT, .xiaozhi = esp_app_get_description()->version, .address = address.c_str(), .card_mb = card ? static_cast<int>(free >> 20) : -1, .quiet = GUOGUO_QUIET};
+    DisplayLockGuard lock(this);
+    kids_ui_about(&info);
 }
 
 void GuoguoDisplay::ExpectHotspot() {

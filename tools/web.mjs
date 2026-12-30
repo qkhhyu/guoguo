@@ -24,6 +24,12 @@ if (process.argv.includes('--pack')) {
   process.exit(0);
 }
 
+// 图片文件分两段：前面一张普通的 JPEG，后面是给玩具看的点。格式见 firmware/board/content.h，这个和 content.cc 的 Front 一样
+function split(file) {
+  const end = file.length - 8, [w, h] = end > 0 && file.toString('latin1', end + 4) === 'R565' ? [file.readUInt16LE(end), file.readUInt16LE(end + 2)] : [0, 0], front = end - w * h * 2;
+  return w && h && Math.max(w, h) <= 1080 && w * h <= 1080 * 360 && front > 0 ? { w, h, jpeg: file.subarray(0, front), dots: file.subarray(front, end) } : { jpeg: file };
+}
+
 // ---------- 假玩具：接口和 firmware/board/transfer.cc 一样，文件放在内存里 ----------
 function toy(port = 0) {
   const card = new Map(), t = { card, code: '4071', free: 29.8e9, slow: 0, hits: [] };
@@ -49,14 +55,15 @@ function toy(port = 0) {
     }
     if (req.method === 'PUT') {
       if (!allowed(path) || !body.length) return end(400, '文件名不行，换一个试试');
-      if (isImage(path) && body.length > 400 * 1024) return end(413, '图片太大了');
+      if (isImage(path) && body.length > 400 * 1024 + 1080 * 360 * 2 + 8) return end(413, '图片太大了');
       if (find(path)) card.delete(find(path));
       card.set(path, body);
       return end(200, 'ok');
     }
     if (!allowed(path) || !find(path)) return end(404, '没有这个文件');
     if (req.method === 'DELETE') { card.delete(find(path)); return end(200, 'ok'); }
-    end(200, card.get(find(path)), isImage(path) ? 'image/jpeg' : 'audio/mpeg');
+    const file = card.get(find(path));
+    end(200, isImage(path) ? split(file).jpeg : file, isImage(path) ? 'image/jpeg' : 'audio/mpeg');      // 后面是给玩具看的，不发给手机
   });
   return new Promise(r => t.server.listen(port, '127.0.0.1', () => { t.url = `http://127.0.0.1:${t.server.address().port}/`; r(t); }));
 }
@@ -98,9 +105,15 @@ const click = (text, root = 'document') => b.js(`[...${root}.querySelectorAll('b
 const settled = () => b.until(`document.getElementById('bar').hidden || !document.getElementById('ok').hidden`);
 const bar = () => b.js(`document.getElementById('bar').hidden ? '' : document.getElementById('doing').textContent`);
 const rows = () => b.js(`[...document.querySelectorAll('.story b')].map(b => b.textContent).join('|')`);
-// 存储卡上一张图里几个点的颜色
-const colors = (path, points) => b.js(`fetch('/api/file?k=${t.code}&path=' + encodeURIComponent(${JSON.stringify(path)})).then(r => r.blob()).then(createImageBitmap).then(i => { const c = new OffscreenCanvas(i.width, i.height).getContext('2d'); c.drawImage(i, 0, 0); return ${JSON.stringify(points)}.map(([x, y]) => [...c.getImageData(x, y, 1, 1).data.slice(0, 3)]).concat([[i.width, i.height]]); })`);
+// 存储卡上一张图里几个点的颜色：玩具看到的，手机看到的
+const colors = (path, points) => { const { w, h, dots } = split(t.card.get(path)); return points.map(([x, y]) => { const v = dots.readUInt16LE((y * w + x) * 2); return [(v >> 11) * 255 / 31, (v >> 5 & 63) * 255 / 63, (v & 31) * 255 / 31].map(Math.round); }).concat([[w, h]]); };
+const front = (path, points) => b.js(`fetch('data:image/jpeg;base64,${split(t.card.get(path)).jpeg.toString('base64')}').then(r => r.blob()).then(createImageBitmap).then(i => {
+  const c = new OffscreenCanvas(i.width, i.height).getContext('2d'); c.drawImage(i, 0, 0); return ${JSON.stringify(points)}.map(([x, y]) => [...c.getImageData(x, y, 1, 1).data].slice(0, 3)).concat([[i.width, i.height]]); })`);
 const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 40);
+const loaded = (n, what = '#photos img, .story img') => `document.querySelectorAll('${what}').length === ${n} && [...document.querySelectorAll('${what}')].every(i => i.naturalWidth >= 360)`;
+// 板子能不能看：前面是一张普通的 JPEG（不是渐进式），长宽是 8 的倍数，后面的点和它一样大
+const size = (j) => { const i = j.indexOf(Buffer.from('ffc00011', 'hex')); return i < 0 ? [] : [j.readUInt16BE(i + 7), j.readUInt16BE(i + 5)]; };
+const plain = (j) => { const { w, h, jpeg } = split(j), [W, H] = size(jpeg); return W === w && H === h && w % 8 === 0 && h % 8 === 0 ? `${w}×${h}` : '不行'; };
 try {
   const dir = at('build/web/samples'), file = (name, data) => { writeFileSync(join(dir, name), data); return join(dir, name); };
   rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
@@ -119,7 +132,7 @@ try {
   await snap();
 
   // 准备几个文件：带封面的 mp3、立体声 wav、横着存的手机照片
-  const jpeg = (w, h, paint) => b.js(`(() => { const c = document.createElement('canvas'); c.width = ${w}; c.height = ${h}; const g = c.getContext('2d'); ${paint}; return c.toDataURL('image/jpeg', 0.9).split(',')[1]; })()`).then(s => Buffer.from(s, 'base64'));
+  const jpeg = (w, h, paint, type = 'jpeg') => b.js(`(() => { const c = document.createElement('canvas'); c.width = ${w}; c.height = ${h}; const g = c.getContext('2d'); ${paint}; return c.toDataURL('image/${type}', 0.9).split(',')[1]; })()`).then(s => Buffer.from(s, 'base64'));
   const cover = await jpeg(500, 500, `g.fillStyle = '#2E8B57'; g.fillRect(0, 0, 500, 500)`);
   const frame = (id, data) => { const h = Buffer.alloc(10); h.write(id); h.writeUInt32BE(data.length, 4); return Buffer.concat([h, data]); };
   const tags = Buffer.concat([frame('TIT2', Buffer.from('\x03睡前故事')), frame('APIC', Buffer.concat([Buffer.from('\x01image/jpeg\0\x03'), Buffer.from('\ufeff封面\0', 'utf16le'), cover])), Buffer.alloc(200)]);
@@ -139,21 +152,22 @@ try {
   const mp3 = t.card.get('stories/01 睡前故事.mp3'), wav = t.card.get('stories/02 外婆 讲的故事.wav');
   ok('mp3 去掉标签，声音一个字节不变，封面单独存', mp3?.equals(sound.subarray(33)) && t.card.has('stories/01 睡前故事.jpg'), names().join('、'));
   ok('别的声音转成 24 kHz 单声道 wav', wav?.readUInt32LE(24) === 24000 && wav.readUInt16LE(22) === 1 && Math.abs(wav.length - 48044) < 100 && Math.abs(Math.max(...new Int16Array(wav.buffer.slice(wav.byteOffset + 44, wav.byteOffset + 20044))) - 10000) < 800, `${wav?.length} 字节`);
-  const c1 = await colors('stories/01 睡前故事.jpg', [[180, 180], [2, 2]]);
-  ok('封面裁成 360×360 的圆，圆外是黑的', near(c1[0], [46, 139, 87]) && near(c1[1], [0, 0, 0]) && c1[2].join() === '360,360');
+  const spots = [[180, 180], [2, 2]];
+  for (const [who, c] of [['玩具', colors('stories/01 睡前故事.jpg', spots)], ['手机', await front('stories/01 睡前故事.jpg', spots)]]) ok(`封面裁成 360×360 的圆，圆外是黑的，${who}上看是这样`, near(c[0], [46, 139, 87]) && near(c[1], [0, 0, 0]) && c[2].join() === '360,360', c.join(' '));
   await click('知道了');
 
   // 照片
   await b.files('#add2', [sample.photo, ...sample.art]); await settled();
-  const shotsOnCard = names().filter(n => n.startsWith('photos/')), jpg = t.card.get(shotsOnCard[0]);
+  const shotsOnCard = names().filter(n => n.startsWith('photos/'));
   let turned = false;
-  for (const n of shotsOnCard) { const c = await colors(n, [[180, 60], [180, 300]]); turned ||= near(c[0], [208, 32, 32]) && near(c[1], [32, 64, 192]); }
+  for (const n of shotsOnCard) for (const c of [colors(n, [[180, 60], [180, 300]])]) turned ||= near(c[0], [208, 32, 32]) && near(c[1], [32, 64, 192]) && c[2].join() === '360,480' && (await front(n, [[180, 60], [180, 300]])).every((v, i) => i === 2 ? v.join() === '360,480' : near(v, c[i]));
   ok('四张照片都放进去了，横着存的会自动转正', shotsOnCard.length === 4 && turned, await bar());
-  ok('照片是板子能解的普通 JPEG，不超过 400 KB', shotsOnCard.every(n => { const j = t.card.get(n); return j.includes(Buffer.from('ffc0', 'hex')) && !j.includes(Buffer.from('ffc2', 'hex')) && j.length < 400 * 1024; }), `${(jpg.length / 1024).toFixed(0)} KB`);
+  const kinds = [...t.card].filter(([n]) => n.endsWith('.jpg')).map(([, j]) => plain(j));
+  ok('照片和封面都是板子能看的，后面接着给玩具看的点', kinds.join('、') === '360×360、360×480、480×360、360×480、480×360', kinds.join('、') + `，最大 ${(Math.max(...shotsOnCard.map(n => t.card.get(n).length)) / 1024).toFixed(0)} KB`);
   await click('知道了');
-  await b.until(`[...document.querySelectorAll('#photos img, .story img')].every(i => i.naturalWidth === 360)`);
+  await b.until(loaded(5));
   await b.js(`document.querySelector('.story .row').click(); document.querySelector('#photos button').click()`); await wait(150); await snap();
-  ok('小图都显示出来', await b.js(`[...document.querySelectorAll('#photos img, .story img')].length === 5 && [...document.querySelectorAll('#photos img, .story img')].every(i => i.naturalWidth === 360)`));
+  ok('小图都显示出来', await b.js(loaded(5)));
   ok('照片点一下只是选中', names().filter(n => n.startsWith('photos/')).length === 4);
   await b.js(`document.querySelector('#photos [aria-pressed=true]').click()`); await wait(60); await settled();
   ok('再点一下才删掉', names().filter(n => n.startsWith('photos/')).length === 3 && await bar() === '');
@@ -174,7 +188,7 @@ try {
 
   // 用读卡器直接放进去的
   t.card.set('stories/3只小熊.MP3', sound); t.card.set('stories/3只小熊.JPG', t.card.get(names().find(n => n.endsWith('睡前故事.jpg'))));
-  await b.open(`${t.url}?k=${t.code}`); await b.until(`document.querySelectorAll('.story img').length === 3 && [...document.querySelectorAll('.story img')].every(i => i.naturalWidth === 360)`);
+  await b.open(`${t.url}?k=${t.code}`); await b.until(loaded(3, '.story img'));
   ok('读卡器放进去的也看得到，名字里的数字不当序号', await rows() === '外婆 讲的故事|月亮 上的 兔子|睡前故事|3只小熊', await rows());
   await b.js(`document.querySelectorAll('.story .row')[3].click()`); await click('往前'); await wait(60); await settled();
   ok('它们也能排顺序', await rows() === '外婆 讲的故事|月亮 上的 兔子|3只小熊|睡前故事' && t.card.has('stories/03 3只小熊.MP3') && t.card.has('stories/03 3只小熊.jpg'), names().join('、'));
@@ -191,7 +205,7 @@ try {
   await enter('5555'); await b.until(`!document.getElementById('home').hidden`);
 
   // 电脑上：拖进来
-  await b.size(1280, 800, false); await b.open(`${t.url}?k=5555`); await b.until(`document.querySelectorAll('#photos img').length === 3 && [...document.querySelectorAll('#photos img, .story img')].every(i => i.naturalWidth === 360)`);
+  await b.size(1280, 800, false); await b.open(`${t.url}?k=5555`); await b.until(loaded(3, '#photos img'));
   await b.js(`(async () => { const d = new DataTransfer(); d.items.add(new File([await (await fetch('/api/file?k=5555&path=' + encodeURIComponent('stories/02 月亮 上的 兔子.jpg'))).blob()], '拖进来的.png', { type: 'image/png' })); dispatchEvent(new DragEvent('drop', { dataTransfer: d, cancelable: true })); })()`); await wait(100); await settled();
   ok('在电脑上拖进来也能放', names().filter(n => n.startsWith('photos/')).length === 4, await bar());
   await b.js(`document.querySelectorAll('.story .row')[1].click()`); await wait(150);
@@ -202,12 +216,32 @@ try {
     ok(`${w} 像素宽的手机上不会左右晃，按钮都够大`, await b.js(`document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('button, .pick')].filter(e => e.offsetParent).every(e => e.offsetHeight >= 44 && e.offsetWidth >= 44)`));
   }
 
+  // 整张都要留着，四个角一个也不能少；颜色变化的地方不能糊；透明的地方变成白的
+  const put = async (name, data) => { const had = new Set(names()); await b.files('#add2', [file(name, data)]); await wait(60); await settled(); return names().find(n => !had.has(n)); };
+  const corner = (w, h) => `g.fillStyle = '#808080'; g.fillRect(0, 0, ${w}, ${h}); ['#E02020', '#20A040', '#2040E0', '#E0D020'].forEach((c, i) => { const s = Math.min(${w}, ${h}) / 9; g.fillStyle = c; g.fillRect(i % 2 ? ${w} - s : 0, i > 1 ? ${h} - s : 0, s, s); })`, CORNERS = [[224, 32, 32], [32, 160, 64], [32, 64, 224], [224, 208, 32]];
+  let lost = '';
+  for (const [w, h, size] of [[1600, 1200, '480×360'], [1179, 2556, '360×784'], [900, 900, '360×360'], [3000, 600, '1080×216'], [200, 150, '480×360']]) {
+    const n = await put(`${w}.jpg`, await jpeg(w, h, corner(w, h))), got = plain(t.card.get(n)), [W, H] = got.split('×').map(Number), c = await colors(n, [[9, 9], [W - 10, 9], [9, H - 10], [W - 10, H - 10]]);
+    if (got !== size || !CORNERS.every((v, i) => near(c[i], v))) lost += ` ${w}×${h} → ${got}`;
+  }
+  ok('照片不裁剪，四个角都在；特别长的缩到玩具放得下', !lost, lost);
+  const edge = await colors(await put('红和绿.png', await jpeg(720, 720, `g.fillStyle = '#E02020'; g.fillRect(0, 0, 361, 720); g.fillStyle = '#20A040'; g.fillRect(361, 0, 359, 720)`, 'png')), [[178, 100], [179, 100], [181, 100], [182, 100]]);
+  ok('红花绿叶的边上，颜色不糊', near(edge[0], CORNERS[0]) && near(edge[1], CORNERS[0]) && near(edge[2], CORNERS[1]) && near(edge[3], CORNERS[1]), edge.slice(0, 4).join(' '));
+  const clear = await colors(await put('贴纸.png', await jpeg(500, 500, `g.fillStyle = '#2040E0'; g.fillRect(200, 200, 100, 100)`, 'png')), [[20, 20], [180, 180]]);
+  ok('透明的地方是白的', near(clear[0], [255, 255, 255]) && near(clear[1], CORNERS[2]));
+
+  // 换成屏幕的颜色时，花纹要和玩具自己换的一样，见 ui/photo.c
+  const grain = readFileSync(at('ui/photo.c'), 'utf8').match(/PATTERN\[64\] = \{([^}]*)/)[1].split(',').map(Number), flat = split(t.card.get(await put('一种颜色.png', await jpeg(400, 400, `g.fillStyle = 'rgb(200,101,77)'; g.fillRect(0, 0, 400, 400)`, 'png'))));
+  const want = (x, y) => { const extra = (grain[y % 8 * 8 + x % 8] * 2 + 1) * 255, c = (v, k) => Math.floor((v * k + extra) / 32640); return c(200, 3968) << 11 | c(101, 8064) << 5 | c(77, 3968); };
+  let odd = 0;
+  for (let i = 0; i < 360 * 360; i++) if (flat.dots.readUInt16LE(i * 2) !== want(i % 360, Math.floor(i / 360))) odd++;
+  ok('颜色按屏幕换好，和玩具自己换的一个点也不差', odd === 0, `${odd} 个点不一样`);
+
   // 手机拍的大照片（3024×4032），画满细条纹，缩小以后每个屏幕点 0.35 条。浏览器自己一步缩小只剩一半多，会发糊
   const fine = 2 * Math.PI * 0.35, stripes = await jpeg(3024, 4032, `for (let x = 0; x < 3024; x++) { const v = Math.round(128 + 100 * Math.sin(${fine} * x * 360 / 3024)); g.fillStyle = \`rgb(\${v},\${v},\${v})\`; g.fillRect(x, 0, 1, 4032); }`);
-  const had = new Set(names()); await b.files('#add2', [file('大照片.jpg', stripes)]); await wait(60); await settled();
-  const row = await colors(names().find(n => !had.has(n)), Array.from({ length: 200 }, (_, i) => [80 + i, 180]));
+  const row = await colors(await put('大照片.jpg', stripes), Array.from({ length: 200 }, (_, i) => [80 + i, 180]));
   const wave = row.slice(0, 200).reduce(([c, s], [v], i) => [c + (v - 128) * Math.cos(fine * i), s + (v - 128) * Math.sin(fine * i)], [0, 0]), left = Math.hypot(...wave) / 100 / 100;
-  ok('手机拍的大照片缩小以后，细的地方还清楚', left > 0.85, `细条纹留下 ${(left * 100).toFixed(0)}%`);
+  ok('手机拍的大照片缩小以后，细的地方还清楚，也没有锐化过头', left > 0.95 && left < 1.3, `细条纹留下 ${(left * 100).toFixed(0)}%`);
 
   t.server.closeAllConnections(); await new Promise(r => t.server.close(r));
   await b.files('#add2', [sample.art[0]]); await wait(60); await settled();

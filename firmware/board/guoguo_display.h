@@ -70,6 +70,7 @@ private:
     void ChangeSetting(kids_setting_t id, int value);
     void SaveInt(const char* key, int value);
     void SwitchTransfer(bool on);
+    void ReportAbout();        // 家长打开了“关于”
     void WatchHotspot();
     void CloseHotspot();       // 收起热点，接着连存过的 Wi-Fi
     void Play(const std::string& path, kids_cmd_t cmd);

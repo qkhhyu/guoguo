@@ -42,7 +42,7 @@ ul{list-style:none;margin:0;padding:0}
 input[type=text]{flex:1;font:inherit;color:inherit;background:#fff;border:2px solid var(--line);border-radius:14px;padding:8px 12px;min-height:46px;width:100%}
 #photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:14px}
 #photos button{padding:0;background:none;border-radius:50%;display:block;width:100%;position:relative}
-#photos img{width:100%;aspect-ratio:1;border-radius:50%;display:block;background:var(--peach)}
+#photos img{width:100%;aspect-ratio:1;border-radius:50%;object-fit:cover;object-position:50% 42%;display:block;background:var(--peach)}
 #photos button[aria-pressed=true] img{filter:brightness(.45)}
 #photos em{position:absolute;inset:0;display:none;place-items:center;color:#fff;font-style:normal;font-weight:600}
 #photos button[aria-pressed=true] em{display:grid}
@@ -82,7 +82,7 @@ body.over main{outline:4px dashed var(--main);outline-offset:-10px;border-radius
 <div id="photos"></div>
 <p class="empty" id="none2">还没有放照片。玩具现在看的是自带的三张画，放了以后就只看自己家的。</p>
 </section>
-<p class="say">故事和照片只存在玩具的存储卡里，不会传到网上。<span class="drop">在电脑上，把文件拖进来也可以。</span><span id="wechat" hidden>微信里选不了文件时，点右上角的三个点，用浏览器打开。</span></p>
+<p class="say">照片会整张放进去。玩具上默认铺满圆屏，按住照片 3 秒，能看到完整的一张。故事和照片只存在玩具的存储卡里，不会传到网上。<span class="drop">在电脑上，把文件拖进来也可以。</span><span id="wechat" hidden>微信里选不了文件时，点右上角的三个点，用浏览器打开。</span></p>
 </main>
 
 <div id="bar" role="status" hidden><div class="in"><p><span id="doing"></span><progress id="done" max="1000" value="0"></progress></p><button id="ok">知道了</button></div></div>
@@ -160,7 +160,7 @@ function storyRow(s, i, list) {
   li.append(row);
   if (opened !== s.name) return li;
   const pick = make('input', { type: 'file', accept: 'image/*' }), more = make('div', { className: 'more' });
-  pick.onchange = () => { const f = pick.files[0]; if (f) work('换封面', async () => put(`stories/${bare(s.name)}.jpg`, await round(f))); };
+  pick.onchange = () => { const f = pick.files[0]; if (f) work('换封面', async () => put(`stories/${bare(s.name)}.jpg`, await toCover(f))); };
   more.append(make('label', { className: 'pick' }, cover ? '换封面' : '加封面', pick),
     make('button', { textContent: '改名', onclick: () => editName(more, s) }),
     make('button', { textContent: '往前', disabled: i === 0, onclick: () => move(i, i - 1) }),
@@ -239,7 +239,7 @@ async function trouble(e) {
   else if (!e.lost) await refresh().catch(() => {});
 }
 
-/* ---------- 转换：声音变成 mp3 或 wav，图片变成 360×360 的圆 ---------- */
+/* ---------- 转换：声音变成 mp3 或 wav，图片缩成玩具屏幕的大小 ---------- */
 function id3(bytes) {      // 去掉 mp3 开头的标签，顺便把里面的封面取出来
   if (bytes.length < 10 || bytes[0] !== 73 || bytes[1] !== 68 || bytes[2] !== 51) return { body: bytes };
   const safe = (i) => (bytes[i] & 127) << 21 | (bytes[i + 1] & 127) << 14 | (bytes[i + 2] & 127) << 7 | bytes[i + 3] & 127, plain = (i) => bytes[i] * 2 ** 24 + (bytes[i + 1] << 16 | bytes[i + 2] << 8 | bytes[i + 3]);
@@ -271,13 +271,15 @@ async function toStory(file) {
   for (let i = 0; i < n; i++) { let v = 0; for (const p of parts) v += p[i]; out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v / parts.length)) * 32767, true); }
   return { type: '.wav', blob: new Blob([out]), cover };
 }
-// 把照片缩小、裁圆。浏览器一步缩到 360 会把大照片缩糊，手机拍的 3000 点左右的最严重，所以最后这一段自己缩
-const sinc = (x) => x ? Math.sin(Math.PI * x) / (Math.PI * x) : 1;
+// 照片整张缩小，不裁剪：短边 360，在圆屏上铺满时，照片上一个点正好对屏幕上一个点。
+// 浏览器一步缩到位会把大照片缩糊，手机拍的 3000 点左右的最严重，所以最后这一段自己缩
+const sinc = (x) => x ? Math.sin(Math.PI * x) / (Math.PI * x) : 1, lanczos = (x) => Math.abs(x) < 3 ? sinc(x) * sinc(x / 3) : 0;
+const weigh = (x) => 1.14 * lanczos(x) - .07 * (lanczos(x - 1) + lanczos(x + 1));      // 顺便锐化一点点，小屏幕上看着更清楚
 function squeeze(from, n, lines, to) {      // 每行 n 个点缩成 to 个，顺便横竖对调。做两遍，整张就缩好了
-  const step = n / to, reach = 3 * step, out = new Float32Array(lines * to * 4);
+  const step = n / to, out = new Float32Array(lines * to * 4);
   for (let i = 0; i < to; i++) {
-    const mid = (i + .5) * step - .5, a = Math.max(0, Math.ceil(mid - reach)), b = Math.min(n - 1, Math.floor(mid + reach)), w = [];
-    for (let k = a; k <= b; k++) { const x = (k - mid) / step; w.push(sinc(x) * sinc(x / 3)); }
+    const mid = (i + .5) * step - .5, a = Math.max(0, Math.ceil(mid - 4 * step)), b = Math.min(n - 1, Math.floor(mid + 4 * step)), w = [];
+    for (let k = a; k <= b; k++) w.push(weigh((k - mid) / step));
     const sum = w.reduce((p, q) => p + q);
     for (let y = 0; y < lines; y++) {
       let R = 0, G = 0, B = 0;
@@ -287,21 +289,41 @@ function squeeze(from, n, lines, to) {      // 每行 n 个点缩成 to 个，�
   }
   return out;
 }
-async function round(file) {
+async function shrink(file, longest) {
   const img = new Image(), link = URL.createObjectURL(file);
   img.src = link;
   try { await img.decode(); } catch { throw new Error(`“${file.name || '封面'}”打不开，换成 jpg 再试。`); }
-  const S = 360, W = img.naturalWidth, H = img.naturalHeight, side = Math.min(W, H), n = Math.max(S, Math.min(side, S * 4)), k = n / side;
-  const paper = (size) => make('canvas', { width: size, height: size }).getContext('2d'), big = paper(n), g = paper(S);
-  big.fillStyle = '#fff'; big.fillRect(0, 0, n, n);
-  big.imageSmoothingQuality = 'high';
-  big.drawImage(img, (n - W * k) / 2, (n - H * k) * 0.42, W * k, H * k);      // 人脸通常偏上
+  const W = img.naturalWidth, H = img.naturalHeight, k = Math.min(360 / Math.min(W, H), longest / Math.max(W, H)), eight = (v) => Math.max(8, Math.round(v * k / 8) * 8);      // 凑成 8 的倍数，玩具万一要解前面那张 JPEG，也解得开
+  const w = eight(W), h = eight(H), more = Math.max(1, Math.min(4, W / w, Math.sqrt(12e6 / w / h))), bw = Math.round(w * more), bh = Math.round(h * more), g = make('canvas', { width: bw, height: bh }).getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, bw, bh);
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(img, 0, 0, bw, bh);
   URL.revokeObjectURL(link);
-  const px = squeeze(squeeze(big.getImageData(0, 0, n, n).data, n, n, S), n, S, S);
-  g.putImageData(new ImageData(new Uint8ClampedArray(px), S), 0, 0);
-  g.globalCompositeOperation = 'destination-in'; g.arc(S / 2, S / 2, S / 2, 0, 7); g.fill();
-  g.globalCompositeOperation = 'destination-over'; g.fillRect(0, 0, S, S);      // 圆外面是黑的
-  return new Promise(r => g.canvas.toBlob(r, 'image/jpeg', 0.92));
+  return [squeeze(squeeze(g.getImageData(0, 0, bw, bh).data, bw, bh, w), bh, w, h), w, h];
+}
+const toPhoto = async (file) => save(...await shrink(file, 1080));      // 特别长的全景照片，玩具的内存放不下，再缩小一点
+async function toCover(file) {      // 封面从中间裁一个圆，圆外面是黑的。人脸通常偏上，上面少切一点
+  const [px, w, h] = await shrink(file, Infinity), S = 360, out = new Float32Array(S * S * 4).fill(255), left = (w - S) / 2, top = Math.round((h - S) * .42);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const inside = Math.min(1, Math.max(0, 180.5 - Math.hypot(x - 179.5, y - 179.5)));
+    for (let i = 0; i < 3; i++) out[(y * S + x) * 4 + i] = px[((y + top) * w + x + left) * 4 + i] * inside;
+  }
+  return save(out, S, S);
+}
+
+// 前面是一张普通的 JPEG，手机和电脑看的是它。后面接着给玩具看的：每一个点都换成玩具屏幕的颜色，读进去就能显示，不用解码，也没有压缩的痕迹。
+// 玩具屏幕的颜色少，直接去掉零头会出现一圈圈色带，所以按 GRAIN 的花纹把零头分给旁边的点。要和 ui/photo.c 的 kids_ui_dither 一样
+const GRAIN = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22,
+  3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21];
+async function save(px, w, h) {
+  const color = new Uint8ClampedArray(px), dots = new Uint16Array(w * h), c = make('canvas', { width: w, height: h });
+  for (let i = 0, p = 0; i < dots.length; i++, p += 4) {
+    const extra = (GRAIN[(i / w & 7) * 8 + (i % w & 7)] * 2 + 1) * 255;
+    dots[i] = ((color[p] * 3968 + extra) / 32640) << 11 | ((color[p + 1] * 8064 + extra) / 32640) << 5 | (color[p + 2] * 3968 + extra) / 32640;
+  }
+  c.getContext('2d').putImageData(new ImageData(color, w, h), 0, 0);
+  const photo = await new Promise(done => c.toBlob(done, 'image/jpeg', .85));
+  return new Blob([photo, dots, new Uint16Array([w, h]), 'R565'], { type: 'image/jpeg' });
 }
 
 /* ---------- 添加 ---------- */
@@ -313,13 +335,13 @@ async function addStory(f, step) {
   if (blob.size + 2e6 > data.free) throw new Error('存储卡满了，先删掉一些。');
   const last = Math.max(0, ...list.map(s => parseInt(s.name) || 0)), name = free(data.stories, `${number(last + 1)} ${clean(title(f.name)) || '故事'}`);
   await put(`stories/${name}${type}`, blob, step);
-  const pic = cover && await round(cover).catch(() => null);      // 自带的封面坏了就算了
+  const pic = cover && await toCover(cover).catch(() => null);      // 自带的封面坏了就算了
   if (pic) await put(`stories/${name}.jpg`, pic);
 }
 async function addPhoto(f, step) {
   if (data.photos.length >= MOST) throw new Error(`照片满 ${MOST} 张了，先删掉一些。`);
   const d = new Date(f.lastModified || Date.now()), when = [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()].map(number).join('');
-  await put(`photos/${free(data.photos, when)}.jpg`, await round(f), step);
+  await put(`photos/${free(data.photos, when)}.jpg`, await toPhoto(f), step);
 }
 function add(files) {
   const all = files.filter(f => ['sound', 'image'].includes(kind(f))), failed = files.some(f => kind(f) === 'video') ? ['视频现在还放不了。'] : [];

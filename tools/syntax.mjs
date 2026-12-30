@@ -1,12 +1,13 @@
 // 快速查错：只对我们自己的固件文件做语法检查，不必等整个固件编译。要求已经配置过一次（build/compile_commands.json）。
 import { readFileSync, existsSync } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { freemem } from 'node:os';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const xz = join(dirname(fileURLToPath(import.meta.url)), '../.deps/xiaozhi'), db = join(xz, 'build/compile_commands.json');
+const here = dirname(fileURLToPath(import.meta.url)), xz = join(here, '../.deps/xiaozhi'), db = join(xz, 'build/compile_commands.json');
 if (!existsSync(db)) { console.error('先运行一次 node tools/firmware.mjs'); process.exit(1); }
+if (spawnSync(process.execPath, [join(here, 'firmware.mjs'), '--prepare'], { stdio: ['ignore', 'ignore', 'inherit'] }).status) process.exit(1);      // 把刚改的文件放进去
 // Windows 命令行拆分：\" 是字面引号，单独的 " 只用来包住空格
 function split(line) {
   const out = []; let cur = '', quoted = false;

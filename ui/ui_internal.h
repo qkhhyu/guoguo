@@ -37,6 +37,7 @@ extern ui_state_t S;
 /* 图片 */
 bool art_bind(const void *pack);                    /* 图包和程序对不上时返回 false */
 const lv_image_dsc_t *art(art_id_t id);             /* 每次要用时现取，不要留着以后用 */
+void *ui_big(size_t bytes);                         /* 要一大块放图片的内存，不够就丢掉几张用不着的插画。用 H->free_big 还 */
 
 /* 聊天时用的字 */
 bool font_bind(const void *pack);
@@ -44,7 +45,7 @@ const lv_font_t *font_all(void);                    /* 常用字都有。没有�
 
 /* 故事、照片、动画：家长自己放的，加上自带的。应用都用这一组，不直接找宿主要 */
 int media_count(kids_media_t kind);
-const lv_image_dsc_t *media_cover(kids_media_t kind, int index);
+const lv_image_dsc_t *media_cover(kids_media_t kind, int index);      /* 下次再取别的图，它可能就没了。要放到屏幕上，用 photo_create */
 void media_announce(kids_media_t kind, int index);      /* 念出它的名字 */
 void media_play(kids_media_t kind, int index, kids_cmd_t cmd);
 void media_view(lv_obj_t *stage, int index);            /* 把动画画面放进舞台 */
@@ -78,11 +79,18 @@ typedef struct {
     void (*build)(lv_obj_t *page, int index);
     void (*settle)(int index);
     void (*tap)(int index, lv_point_t p);
-    void (*hold)(int index, lv_point_t p);      /* 按住 1.5 秒，可为空 */
+    void (*hold)(int index, lv_point_t p);      /* 按住 hold_ms 毫秒，可为空 */
+    int hold_ms;
+    int tap_ms;                                 /* 按住这么久，没松手也算点了一下。0：等松手 */
 } pager_def_t;
 lv_obj_t *pager_create(lv_obj_t *parent, const pager_def_t *def, int index);
 int pager_index(lv_obj_t *pager);
+lv_obj_t *pager_page(lv_obj_t *pager);      /* 正在看的那一页 */
 void pager_goto(lv_obj_t *pager, int index);
+
+/* 照片和故事封面：先铺满圆屏，照片能缩成完整的一张 */
+lv_obj_t *photo_create(lv_obj_t *parent, kids_media_t kind, int index);
+bool photo_zoom(lv_obj_t *photo, bool whole);      /* true：缩成完整的一张；false：放回来。本来就是，或者没有别的可看，返回 false */
 
 /* 角色主题 */
 #define THEME_COUNT 3
@@ -138,6 +146,7 @@ void home_status(void);
 void home_dots(bool on);
 void parent_status(void);
 void parent_transfer(const char *address, const char *code);
+void parent_about(const kids_about_t *info);
 void parent_received(int files, int permille);
 void story_progress(int permille);
 void story_ended(void);

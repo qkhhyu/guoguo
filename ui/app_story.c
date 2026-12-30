@@ -9,7 +9,7 @@ static lv_obj_t *root_, *view, *shade, *btn;
 static int index_;
 static bool playing, held;      /* held：因为孩子和小伙伴说话而暂停 */
 
-static void build(lv_obj_t *page, int i) { ui_img(page, media_cover(KIDS_STORY, i), 0, 0); }
+static void build(lv_obj_t *page, int i) { photo_create(page, KIDS_STORY, i); }
 static void settle(int i) { index_ = i; media_announce(KIDS_STORY, i); }
 
 static void set_playing(bool on)

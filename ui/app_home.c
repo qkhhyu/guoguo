@@ -49,7 +49,7 @@ static void build(lv_obj_t *page, int i)
         break;
     }
     case P_ALBUM:
-        ui_img(page, media_cover(KIDS_PHOTO, 0), 0, 0);      /* 镜头里就是自己家的照片 */
+        photo_create(page, KIDS_PHOTO, 0);      /* 镜头里就是自己家的照片 */
         ui_img(page, art(ART_LENS_RING), 0, 0);
         break;
     case P_SHOW: {
@@ -108,7 +108,7 @@ static void hold(int i, lv_point_t p)
 static void home_open(lv_obj_t *root)
 {
     if (last >= page_count() || S.voice != KIDS_VOICE_IDLE) last = P_FRIEND;      /* 换小伙伴时可能正聊着 */
-    const pager_def_t def = {.count = page_count(), .build = build, .settle = settle, .tap = tap, .hold = hold};
+    const pager_def_t def = {.count = page_count(), .build = build, .settle = settle, .tap = tap, .hold = hold, .hold_ms = 1500};
     for (int i = 0; i < P_COUNT; i++) dots[i] = NULL;      /* 小伙伴一创建就会来问圆点，这时还没有 */
     pager = pager_create(root, &def, last);
     for (int i = 0; i < P_COUNT; i++) dots[i] = ui_dot(root, 0, 0, 9, 9, 0xFFFFFF);

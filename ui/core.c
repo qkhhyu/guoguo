@@ -382,6 +382,7 @@ void kids_ui_notice(const char *text)
 void kids_ui_activation(const char *code) { notice_request(NOTE_CODE, code); }
 void kids_ui_hotspot(const char *ssid) { notice_request(NOTE_HOTSPOT, ssid); }
 void kids_ui_transfer(const char *address, const char *code) { if (cur == &APP_PARENT) parent_transfer(address, code); }
+void kids_ui_about(const kids_about_t *info) { if (cur == &APP_PARENT) parent_about(info); }
 void kids_ui_received(int files, int permille) { if (cur == &APP_PARENT) parent_received(files, permille); }
 
 void kids_ui_status(const kids_status_t *st)

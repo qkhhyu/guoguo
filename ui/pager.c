@@ -12,6 +12,7 @@ typedef struct {
     uint32_t t0;
     int offset;
     bool dragging, moving, held;
+    bool tapped, pressed;           /* 这次触摸里，点一下、按住都只算一次 */
 } pager_t;
 
 static lv_obj_t *make_page(pager_t *p, int index, int x)
@@ -63,6 +64,12 @@ static void slide_to(pager_t *p, int to)
     ui_anim(p->obj, set_offset, p->offset, to, to ? 260 : 200, 0, lv_anim_path_ease_out, slide_done);
 }
 
+static void tap(pager_t *p, lv_point_t pt)
+{
+    if (p->def.tap && !p->tapped) p->def.tap(p->index, pt);
+    p->tapped = true;
+}
+
 static void on_touch(lv_event_t *e)
 {
     pager_t *p = lv_event_get_user_data(e);
@@ -73,7 +80,7 @@ static void on_touch(lv_event_t *e)
     if (code == LV_EVENT_PRESSED) {
         p->start = pt;
         p->t0 = lv_tick_get();
-        p->dragging = false;
+        p->dragging = p->tapped = p->pressed = false;
         p->held = p->moving || ui_busy();     /* 正在滑动时的触摸不处理 */
         return;
     }
@@ -81,9 +88,15 @@ static void on_touch(lv_event_t *e)
     const int dx = pt.x - p->start.x;
 
     if (code == LV_EVENT_PRESSING) {
-        if (!p->dragging && LV_ABS(dx) > 12) p->dragging = true;
+        if (!p->dragging && LV_ABS(dx) > 12) { p->dragging = true; p->t0 = lv_tick_get(); }      /* 从动起来开始算快慢，先按着再划也能翻页 */
         if (!p->dragging) {
-            if (p->def.hold && lv_tick_elaps(p->t0) > 1500) { p->held = true; p->def.hold(p->index, pt); }
+            const int ms = (int)lv_tick_elaps(p->t0);
+            if (p->def.tap_ms && ms > p->def.tap_ms) tap(p, pt);
+            if (p->def.hold && !p->pressed && ms > p->def.hold_ms) {
+                p->tapped = p->pressed = true;
+                p->def.hold(p->index, pt);
+                p->held = ui_busy();      /* 要换画面了，后面的不管；不然手指接着滑，照样能翻页 */
+            }
             return;
         }
         if (p->def.count > 1 && dx != 0) {
@@ -93,7 +106,7 @@ static void on_touch(lv_event_t *e)
         set_offset(p->obj, p->def.count > 1 ? dx : dx / 4);
     } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
         if (!p->dragging) {
-            if (code == LV_EVENT_RELEASED && p->def.tap) p->def.tap(p->index, pt);
+            if (code == LV_EVENT_RELEASED) tap(p, pt);
             return;
         }
         const int speed = LV_ABS(dx) * 1000 / (int)LV_MAX(lv_tick_elaps(p->t0), 1);
@@ -123,6 +136,7 @@ lv_obj_t *pager_create(lv_obj_t *parent, const pager_def_t *def, int index)
 }
 
 int pager_index(lv_obj_t *pager) { return ((pager_t *)lv_obj_get_user_data(pager))->index; }
+lv_obj_t *pager_page(lv_obj_t *pager) { return ((pager_t *)lv_obj_get_user_data(pager))->page; }
 
 void pager_goto(lv_obj_t *pager, int index)
 {
