@@ -28,11 +28,11 @@ public:
     }
 
     bool InputData(std::vector<int16_t>& data) override {
-        const bool ok = BoxAudioCodec::InputData(data);
-        if (!ok) return false;
-        input_level_ = Level(data, 5000);
+        if (!BoxAudioCodec::InputData(data)) return false;
+        input_level_ = Level(data, 2500);
         int mic = 0, ref = 0;      // 两路交错：麦克风、喇叭回采
         for (size_t i = 0; i + 1 < data.size(); i += 2) {
+            data[i + 1] = static_cast<int16_t>(std::clamp(data[i + 1] * AUDIO_REFERENCE_SCALE, -32768, 32767));
             mic = std::max(mic, std::abs(static_cast<int>(data[i])));
             ref = std::max(ref, std::abs(static_cast<int>(data[i + 1])));
         }
@@ -52,15 +52,11 @@ public:
     void SetMediaActive(bool active) { media_active_ = active; }
 
     // 家长设的最大音量，对话里让它"大声点"也不会超过
-    void SetMaxVolume(int percent) {
-        max_volume_ = percent;
-        if (output_enabled()) SetOutputVolume(percent);      // 喇叭没打开时设音量会报错，留到 EnableOutput 再生效
-        else output_volume_ = std::min(output_volume_, percent);
-    }
+    void SetMaxVolume(int percent) { max_volume_ = percent; }
     void SetOutputVolume(int volume) override {
         volume = std::min(volume, max_volume_.load());
         if (output_enabled()) BoxAudioCodec::SetOutputVolume(volume);
-        else AudioCodec::SetOutputVolume(volume);
+        else AudioCodec::SetOutputVolume(volume);      // 喇叭没打开时直接设会报错。先记着，打开时再生效
     }
     void Start() override {
         BoxAudioCodec::Start();      // 会从设置里读回上次的音量

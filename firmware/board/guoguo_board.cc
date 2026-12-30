@@ -49,7 +49,7 @@ public:
     AudioCodec* GetAudioCodec() override {
         static GuoguoCodec codec(i2c_bus_, AUDIO_INPUT_SAMPLE_RATE, AUDIO_OUTPUT_SAMPLE_RATE, AUDIO_I2S_GPIO_MCLK, AUDIO_I2S_GPIO_BCLK,
                                  AUDIO_I2S_GPIO_WS, AUDIO_I2S_GPIO_DOUT, AUDIO_I2S_GPIO_DIN, AUDIO_CODEC_PA_PIN, AUDIO_CODEC_ES8311_ADDR,
-                                 AUDIO_CODEC_ES7210_ADDR, AUDIO_INPUT_REFERENCE);
+                                 AUDIO_CODEC_ES7210_ADDR, AUDIO_INPUT_REFERENCE, AUDIO_MIC_GAIN, 2, AUDIO_REFERENCE_GAIN);      // 2 是第三路
         return &codec;
     }
     Display* GetDisplay() override { return display_; }
