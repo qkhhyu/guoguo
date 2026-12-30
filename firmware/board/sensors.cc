@@ -1,10 +1,13 @@
 #include "sensors.h"
 #include "application.h"
+#include "config.h"
+#include "nap.h"
 #include "settings.h"
 
 #include <driver/usb_serial_jtag.h>
 #include <esp_attr.h>
 #include <esp_log.h>
+#include <esp_rtc_time.h>
 #include <esp_system.h>
 #include <esp_timer.h>
 #include <sys/time.h>
@@ -22,6 +25,7 @@ static constexpr int64_t kSince2025 = 1735689600;      // 比这还早的时间�
 // 断电睡觉时也留着：这一觉开始时的样子；打开电源以来一共睡了几次、多久、用了多少电。半夜被碰醒过，也能算清楚
 static RTC_DATA_ATTR struct { int64_t at; int mah, millivolts; } before_nap;
 static RTC_DATA_ATTR struct { int times, minutes, mah; } naps;
+static RTC_DATA_ATTR int moved_at;      // 上一次动，是打开电源后第几秒
 
 static int64_t Uptime() { return esp_timer_get_time() / 1000000; }
 
@@ -49,10 +53,16 @@ int Sensors::Word(i2c_master_dev_handle_t dev, uint8_t reg) {
 
 Sensors::Sensors(i2c_master_bus_handle_t bus) : bus_(bus) {
     uint8_t id = 0;
-    if (auto motion = Open(kMotion, "Motion sensor")) {
-        Read(motion, 0x00, &id, 1);
-        ESP_LOGI(TAG, "Motion sensor id 0x%02x (expected 0x05)", id);
-        i2c_master_bus_rm_device(motion);
+    gpio_config_t pin = {};
+    pin.pin_bit_mask = BIT64(MOTION_INT_PIN);
+    pin.mode = GPIO_MODE_INPUT;
+    pin.pull_up_en = GPIO_PULLUP_ENABLE;
+    ESP_ERROR_CHECK(gpio_config(&pin));
+    motion_ = Open(kMotion, "Motion sensor");
+    if (motion_ && esp_reset_reason() != ESP_RST_DEEPSLEEP) {      // 断电睡觉时六轴没断电，还记着怎么做
+        Read(motion_, 0x00, &id, 1);
+        const bool ok = WatchMotion() || WatchMotion();
+        ESP_LOGI(TAG, "Motion sensor id 0x%02x (expected 0x05), %s", id, ok ? "watching" : "not watching");
     }
 
     gauge_ = Open(kGauge, "Battery gauge");
@@ -76,18 +86,53 @@ Sensors::Sensors(i2c_master_bus_handle_t bus) : bus_(bus) {
         }
     }
     offset_ = time(nullptr) - Uptime();
-
-    if (esp_reset_reason() == ESP_RST_DEEPSLEEP) {
-        const int minutes = static_cast<int>((time(nullptr) - before_nap.at) / 60), left = Word(gauge_, 0x10), mah = left < 0 || before_nap.mah < 0 ? 0 : before_nap.mah - left;
-        naps = {naps.times + 1, naps.minutes + minutes, naps.mah + mah};
-        char s[160];
-        snprintf(s, sizeof(s), "Slept %d min, used %d mAh, %d -> %d mV. Since power on: %d naps, %d min, %d mAh", minutes, mah, before_nap.millivolts, Word(gauge_, 0x08), naps.times, naps.minutes, naps.mah);
-        nap_ = s;
-        ESP_LOGI(TAG, "%s", s);
-    }
 }
 
 void Sensors::BeforeNap() { before_nap = {time(nullptr), Word(gauge_, 0x10), Word(gauge_, 0x08)}; }
+
+void Sensors::AfterNap(const char* woken_by, int looks) {
+    const int minutes = static_cast<int>((time(nullptr) - before_nap.at) / 60), left = Word(gauge_, 0x10), mah = left < 0 || before_nap.mah < 0 ? 0 : before_nap.mah - left;
+    naps = {naps.times + 1, naps.minutes + minutes, naps.mah + mah};
+    char s[200];
+    snprintf(s, sizeof(s), "Slept %d min, looked around %d times, used %d mAh, %d -> %d mV, woken by %s. Since power on: %d naps, %d min, %d mAh", minutes, looks, mah, before_nap.millivolts, Word(gauge_, 0x08), woken_by, naps.times, naps.minutes, naps.mah);
+    nap_ = s;
+    ESP_LOGI(TAG, "%s", s);
+}
+
+// 让六轴自己盯着，断电睡觉时也开着：一秒看 11 次，和上一次差 0.1 g 以上就算动了，把 INT1 翻个电平。
+// 看得这么慢是为了省电，而且桌子被碰一下那种很快的抖动，大半会被它滤掉。步骤见 QMI8658A 手册第 12 章
+bool Sensors::WatchMotion() {
+    auto write = [this](uint8_t reg, uint8_t value) {
+        const uint8_t data[] = {reg, value};
+        return i2c_master_transmit(motion_, data, sizeof(data), kTimeout) == ESP_OK;
+    };
+    auto finished = [this](bool want) {      // 它做完一条命令，会在 STATUSINT 里说一声
+        uint8_t status = 0;
+        for (int i = 0; i < 20; i++) {
+            if (Read(motion_, 0x2D, &status, 1) && (status >> 7) == want) return true;
+            vTaskDelay(1);
+        }
+        return false;
+    };
+    if (!write(0x60, 0xB0)) return false;      // 复位，最多要 15 毫秒
+    vTaskDelay(pdMS_TO_TICKS(30));
+    return write(0x09, 0x80)                          // CTRL8：命令做完了看寄存器，不占用 INT1
+           && write(0x03, 0x0E)                       // CTRL2：±2 g，省电，一秒 11 次
+           && write(0x0B, 100) && write(0x0C, 0x84)   // CAL1：差 100 mg 算动了；用 INT1，平时是高电平，刚开始的 4 次不算
+           && write(0x0A, 0x08) && finished(true) && write(0x0A, 0x00) && finished(false)      // CTRL9：就照上面的做
+           && write(0x08, 0x01) && write(0x02, 0x48);      // CTRL7：开始；CTRL1：接通 INT1
+}
+
+// 读过 STATUS1，INT1 就回到高电平，等下一次
+int Sensors::Moved() {
+    uint8_t status = 0;
+    if (!Read(motion_, 0x2F, &status, 1) || status == 0xFF || !(status & 0x04)) return -1;
+    const int now = static_cast<int>(esp_rtc_get_time_us() / 1000000), still = now - moved_at;      // 这个钟断电睡觉时也在走
+    moved_at = now;
+    return still;
+}
+
+bool Sensors::PickedUp() { return !gpio_get_level(MOTION_INT_PIN) && Moved() >= Nap::kStill; }
 
 // 板子没有哪个脚看得到充电线，只能看电流：插着线时用的是线的电，电池不放电。
 // 线的电不够用时电池也会帮忙，看起来像没插线，所以连着电脑就一定不算

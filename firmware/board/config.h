@@ -44,6 +44,8 @@
 #define TOUCH_RST_PIN GPIO_NUM_1
 #define TOUCH_INT_PIN GPIO_NUM_4
 
+#define MOTION_INT_PIN GPIO_NUM_8      // 六轴的 INT1。hardware.md 里没写，看原理图的 R51
+
 #define SD_CLK_PIN GPIO_NUM_15
 #define SD_CMD_PIN GPIO_NUM_14
 #define SD_D0_PIN  GPIO_NUM_16

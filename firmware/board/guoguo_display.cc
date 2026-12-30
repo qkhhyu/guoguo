@@ -7,6 +7,7 @@
 #include "flash_data.h"
 #include "guoguo_codec.h"
 #include "media_player.h"
+#include "nap.h"
 #include "sensors.h"
 #include "settings.h"
 #include "transfer.h"
@@ -207,6 +208,10 @@ void GuoguoDisplay::Tick() {
         lit_ = true;
         Board::GetInstance().GetBacklight()->RestoreBrightness();
     }
+    if (sensors_.PickedUp()) {
+        ESP_LOGI(TAG, "Picked up");
+        kids_ui_picked_up();
+    }
     auto& app = Application::GetInstance();
     const DeviceState state = app.GetDeviceState();
     kids_voice_t voice = KIDS_VOICE_IDLE;
@@ -381,7 +386,7 @@ bool GuoguoDisplay::MayPowerDown() const {
 }
 
 void GuoguoDisplay::CountTime(bool clock_ok, const struct tm& t) {
-    const int today = t.tm_year * 366 + t.tm_yday;
+    const int today = Nap::Day(t);
     if (clock_ok && (today != used_day_ || !day_known_)) {
         // 刚知道日期：还是上次那天，就把之前玩的加回来；已经是新的一天，这次开机玩的照样算今天的
         if (today == used_day_) used_seconds_ += owed_seconds_;
@@ -397,8 +402,7 @@ void GuoguoDisplay::CountTime(bool clock_ok, const struct tm& t) {
     if (active && ++used_seconds_ % 300 == 0 && day_known_) SaveInt("used", used_seconds_);
     if (voice_ != KIDS_VOICE_IDLE) return;      // 话说到一半不打断
     kids_ui_time_up(used_seconds_ >= settings_[KIDS_SET_MINUTES] * 60);
-    const int minute = t.tm_hour * 60 + t.tm_min;
-    if (clock_ok) kids_ui_bedtime(minute >= settings_[KIDS_SET_BEDTIME] || minute < 6 * 60);
+    if (clock_ok) kids_ui_bedtime(Nap::Night(t, settings_[KIDS_SET_BEDTIME]));
 }
 
 void GuoguoDisplay::ReportStatus(bool clock_ok, const struct tm& t) {
@@ -486,8 +490,11 @@ void GuoguoDisplay::WatchHotspot() {
     else if (++hotspot_seconds_ == 180) CloseHotspot();
 }
 
-void GuoguoDisplay::SaveNow() {
+void GuoguoDisplay::BeforeNap(Nap& nap) {
+    nap.bedtime = settings_[KIDS_SET_BEDTIME];
+    nap.full_day = -1;
     if (!day_known_) return;
+    if (used_seconds_ >= settings_[KIDS_SET_MINUTES] * 60) nap.full_day = used_day_;
     Settings s("guoguo", true);
     s.SetInt("used", used_seconds_);
     s.SetInt("day", used_day_);

@@ -401,6 +401,11 @@ const qr = (ui) => { const f = ui.rgb(), px = new Uint8ClampedArray(360 * 360 * 
   ok('碰一下就醒，这一下不算点了小伙伴', quick && talks() === 1 && ui.app() === 'home');
   const again = until(2); ui.run(700); snap();
   ok('碰醒了却没人接着玩，1 分钟就睡回去', near(again, 58), `${again} 秒`);
+  const lift = () => { ui.ex.ui_picked_up(); ui.run(700); }, off1 = ui.ex.ui_ignored() === 1;
+  until(3); lift(); const up = rest(), at = ui.app(); snap(); ui.skip(30); lift(); const alone = 31 + until(2);      // 亮着时又动了一下，不算有人玩
+  ok('拿起来就醒；没人接着玩，也是 1 分钟就睡回去', off1 && up === 0 && at === 'home' && near(alone, 59) && ui.ex.ui_ignored() === 1, `${alone} 秒`);
+  poke(); ui.run(600); ui.tap(180, 200); until(1); lift(); const lit = rest(), rested = until(2);
+  ok('屏幕暗了，拿起来就变亮，重新等 5 分钟', lit === 0 && near(rested, 299) && ui.ex.ui_ignored() === 0, `${rested} 秒`);
   poke(); ui.run(600); ui.tap(180, 200); until(2); ui.run(100); ui.tap(180, 200); ui.run(500); snap();
   ok('正要睡着时碰它，马上醒过来', rest() === 0);
   ui.run(600); const n0 = talks(); ui.tap(180, 200); const played = until(2);
@@ -431,7 +436,9 @@ const qr = (ui) => { const f = ui.rgb(), px = new Uint8ClampedArray(360 * 360 * 
   ui.ex.ui_bedtime(1); ui.run(900); ui.tap(180, 200); const late = until(2); poke(); snap();
   ui.ex.ui_bedtime(0); ui.run(900); ui.ex.ui_time_up(1); ui.run(900); ui.tap(180, 200); const enough = until(2);
   ok('晚安时间、今天玩够了，1 分钟就睡', near(late, 60) && near(enough, 60), `${late} 秒，${enough} 秒`);
-  until(3); ui.ex.ui_time_up(0); ui.run(900); const dark = rest(); poke(); snap();
+  until(3); lift(); const full = rest(); ui.ex.ui_time_up(0); ui.ex.ui_bedtime(1); ui.run(900); lift(); const night = rest(); ui.ex.ui_bedtime(0); ui.run(900); ui.ex.ui_time_up(1); ui.run(900);
+  ok('晚安时间、今天玩够了，拿起来不醒', full === 3 && night === 3);
+  ui.ex.ui_time_up(0); ui.run(900); const dark = rest(); poke(); snap();
   ok('睡着时过了半夜，不会自己亮起来；醒来又能玩了', dark === 3 && ui.ex.ui_open(1) === 1);
   ui.run(1000); ui.ex.ui_open(0); ui.run(1000);
   for (const t of [1, 2]) { ui.ex.ui_theme(t); ui.run(900); until(2); ui.run(700); snap(); poke(); snap(); }

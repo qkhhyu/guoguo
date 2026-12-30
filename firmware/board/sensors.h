@@ -1,5 +1,5 @@
 // 板上三个小芯片：电量（BQ27220）、时钟（PCF85063）、六轴（QMI8658）。
-// 哪个没有回应就当它不存在，不影响开机。六轴目前只在开机时查一下有没有。
+// 哪个没有回应就当它不存在，不影响开机。六轴只用来知道玩具动没动。
 #pragma once
 #include <driver/i2c_master.h>
 
@@ -17,7 +17,11 @@ public:
     bool charging() const { return charging_; }
     bool on_battery() const;                            // 只靠电池供电。拿不准时说不是
 
-    void BeforeNap();                                   // 断电睡觉前调用
+    int Moved();                                        // 上次问过以后动了的话，动之前躺了多少秒；没动过是 -1
+    bool PickedUp();                                    // 躺着没动，刚刚被拿起来了。界面隔 50 毫秒问一次
+
+    void BeforeNap();                                   // 断电睡觉前、醒来后调用
+    void AfterNap(const char* woken_by, int looks);
     const std::string& nap() const { return nap_; }     // 刚睡醒时，是睡了多久、用了多少电，写日志用。平时是空的
 
     // 下面几个不碰硬件，在电脑上测（tools/hosttest.py）
@@ -30,10 +34,11 @@ private:
     static bool Read(i2c_master_dev_handle_t dev, uint8_t reg, void* data, size_t size);
     static int Word(i2c_master_dev_handle_t dev, uint8_t reg);      // 读不到返回 -1
     void ReadBattery();
+    bool WatchMotion();
     bool WriteClock(int64_t utc);
 
     i2c_master_bus_handle_t bus_;
-    i2c_master_dev_handle_t gauge_ = nullptr, clock_ = nullptr;
+    i2c_master_dev_handle_t gauge_ = nullptr, clock_ = nullptr, motion_ = nullptr;
     std::atomic<int> battery_{-1};
     std::atomic<bool> charging_{false};
     std::atomic<int> draining_{0};      // 连着几次看到电池在放电

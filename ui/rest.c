@@ -1,4 +1,4 @@
-/* 没人玩就睡觉：先把屏幕调暗，再过一会儿小伙伴回到桌面睡着，最后关掉屏幕。碰一下就醒。
+/* 没人玩就睡觉：先把屏幕调暗，再过一会儿小伙伴回到桌面睡着，最后关掉屏幕。碰一下、拿起来都会醒。
  * 这里只管什么时候睡、什么时候醒；屏幕多亮、要不要断电，由宿主决定。 */
 #include "ui_internal.h"
 
@@ -11,6 +11,7 @@
 
 static lv_obj_t *blanket;         /* 睡着时盖在最上面，什么也看不见，只等着有人碰 */
 static uint32_t used_at, woken_at;
+static bool ignored;              /* 上次醒来以后没人玩，就又睡着了 */
 
 static void change(kids_rest_t r)
 {
@@ -41,6 +42,7 @@ static void poked(lv_event_t *e)
 static void fall_asleep(void)
 {
     used_at = lv_tick_get();
+    ignored = S.woken;
     S.woken = false;
     change(KIDS_ASLEEP);
     blanket = ui_layer(lv_layer_top(), 0, 0, SCR, SCR);
@@ -79,3 +81,13 @@ void kids_ui_woken(void)
     woken_at = lv_tick_get();
     S.woken = true;
 }
+
+/* 晚安时间和今天玩够了就不醒：睡觉翻个身、大人顺手拿开，都不该把孩子招过来。
+ * 亮着的时候动一动不算有人玩：在包里不小心碰亮了，还是 1 分钟就睡 */
+void kids_ui_picked_up(void)
+{
+    if (S.bedtime || S.time_up) return;
+    if (S.rest == KIDS_DIM) used_at = lv_tick_get();
+    if (ui_asleep() && rest_wake()) ui_go(&APP_HOME);
+}
+bool kids_ui_ignored(void) { return ignored; }

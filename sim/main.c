@@ -199,6 +199,8 @@ EXPORT(ui_art_peak) uint32_t ui_art_peak(void) { return art_peak; }
 EXPORT(ui_art_limit) void ui_art_limit(uint32_t bytes) { art_limit = bytes; }      /* 假装内存只有这么多 */
 EXPORT(ui_offline) void ui_offline(int on) { kids_ui_offline(on); }
 EXPORT(ui_in_use) void ui_in_use(void) { kids_ui_in_use(); }
+EXPORT(ui_picked_up) void ui_picked_up(void) { kids_ui_picked_up(); }
+EXPORT(ui_ignored) int ui_ignored(void) { return kids_ui_ignored(); }
 EXPORT(ui_bedtime) void ui_bedtime(int on) { kids_ui_bedtime(on); }
 EXPORT(ui_time_up) void ui_time_up(int on) { kids_ui_time_up(on); }
 /* 屏幕上现在有哪些文字，给自动检查用 */

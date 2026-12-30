@@ -19,6 +19,7 @@ class Content;
 class GuoguoCodec;
 class MediaPlayer;
 class Sensors;
+struct Nap;
 class Transfer;
 
 // 什么时候该自己挂断，每秒问一次。只看多久没有对答，因为房间里有人聊天、放电视时，人声检测几乎一直有反应
@@ -47,7 +48,7 @@ public:
     void GoHome();
     void ExpectHotspot();                    // 接下来热点打开时，要在屏幕上告诉大人怎么连
     bool MayPowerDown() const;               // 屏幕因为没人玩关着，又只靠电池，也没在忙别的
-    void SaveNow();                          // 断电前，把今天玩了多久存好
+    void BeforeNap(Nap& nap);                // 断电前：今天玩了多久存好，什么时候拿起来不该醒记好
 
     // 小智调用的接口
     void SetupUI() override;

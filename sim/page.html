@@ -46,8 +46,8 @@ small{display:block;font-size:14px;margin-top:22px;max-width:36em}
 <h2>替孩子对它说</h2>
 <div class="row talk" id="talk"></div>
 <h2>大人可以试试</h2>
-<div class="row"><button id="swap">换成小蓝猫</button><button id="bed" aria-pressed="false">到睡觉时间了</button><button id="done" aria-pressed="false">今天玩够了</button><button id="net" aria-pressed="false">断网</button><button id="low" aria-pressed="false">快没电了</button><button id="leave">没人玩了</button><button id="mute" aria-pressed="false">打开声音</button></div>
-<small>按住它头顶 1.5 秒，答一道乘法题，就能进入家长设置。在相册里按住照片 3 秒，能看到完整的一张。5 分钟没人玩，它会睡着，屏幕也关掉，碰一下就醒；“没人玩了”是快进到那时候。画面、故事、照片和动画都和板子里的一样；对话是预设的，没有接 AI；默认没有声音，打开后由浏览器朗读。</small>
+<div class="row"><button id="swap">换成小蓝猫</button><button id="bed" aria-pressed="false">到睡觉时间了</button><button id="done" aria-pressed="false">今天玩够了</button><button id="net" aria-pressed="false">断网</button><button id="low" aria-pressed="false">快没电了</button><button id="leave">没人玩了</button><button id="lift">拿起来</button><button id="mute" aria-pressed="false">打开声音</button></div>
+<small>按住它头顶 1.5 秒，答一道乘法题，就能进入家长设置。在相册里按住照片 3 秒，能看到完整的一张。5 分钟没人玩，它会睡着，屏幕也关掉，碰一下或者拿起来就醒；“没人玩了”是快进到那时候。画面、故事、照片和动画都和板子里的一样；对话是预设的，没有接 AI；默认没有声音，打开后由浏览器朗读。</small>
 </section>
 </main>
 <script>
@@ -163,8 +163,9 @@ $('swap').onclick=()=>{if(!ex)return;turn++;setMood(0);ex.ui_theme(other());setT
 $('net').onclick=e=>{if(!ex)return;off=!off;flip(e.currentTarget,off);ex.ui_offline(+off);status();cap.textContent=off?'网断了。点一下它，看它怎么说。':'网络恢复了。'};
 $('low').onclick=e=>{if(!ex)return;low=!low;flip(e.currentTarget,low);status();if(!low)say('谢谢你，我吃饱啦！')};
 $('done').onclick=e=>{if(!ex)return;turn++;setMood(0);done=!done;flip(e.currentTarget,done);ex.ui_time_up(+done);if(!done)say('又可以一起玩啦！')};
-function resting(s){if(s===2)cap.textContent=who()+'睡着了。碰一下就醒。';else if(!s&&rest>1)cap.textContent=who()+'醒啦。';rest=s;cv.style.filter=`brightness(${[1,.35,.35,0][s]})`}      // 板子上也是这样调背光
+function resting(s){if(s===2)cap.textContent=who()+(bed||done?'睡着了。碰一下就醒。':'睡着了。碰一下、拿起来都会醒。');else if(!s&&rest>1)cap.textContent=who()+'醒啦。';rest=s;cv.style.filter=`brightness(${[1,.35,.35,0][s]})`}      // 板子上也是这样调背光
 $('leave').onclick=()=>{if(!ex)return;turn++;setMood(0);for(let i=0;i<400&&rest<2;i++)ex.ui_step(5000)};
+$('lift').onclick=()=>{if(!ex)return;const was=rest;ex.ui_picked_up();if(was<2)cap.textContent='它本来就醒着。先点“没人玩了”，等它睡着再拿起来。';else if(rest)cap.textContent='睡觉时间和今天玩够了的时候，拿起来不会醒，碰一下才醒。'};
 $('mute').onclick=e=>{muted=!muted;flip(e.currentTarget,!muted);e.currentTarget.textContent=muted?'打开声音':'关掉声音';if(muted)try{speechSynthesis.cancel()}catch{}};
 }
 </script>

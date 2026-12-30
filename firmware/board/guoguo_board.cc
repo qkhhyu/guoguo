@@ -6,6 +6,7 @@
 #include "guoguo_codec.h"
 #include "guoguo_display.h"
 #include "mcp_server.h"
+#include "nap.h"
 #include "sensors.h"
 #include "st77916_init.h"
 #include "wifi_board.h"
@@ -26,12 +27,15 @@
 
 #define TAG "GuoguoBoard"
 
+static RTC_DATA_ATTR constinit Nap nap;      // 断电睡觉时也记着
+
 class GuoguoBoard : public WifiBoard {
 public:
     GuoguoBoard() : boot_button_(BOOT_BUTTON_GPIO) {
-        ResetScreen();
         InitializeI2c();
         sensors_ = std::make_unique<Sensors>(i2c_bus_);
+        if (woken_) WakeUpOrSleepOn();
+        ResetScreen();
         esp_lcd_panel_handle_t panel = InitializeLcd();
         display_ = new GuoguoDisplay(lcd_io_, panel, InitializeTouch(), *sensors_);
         display_->on_wifi_setup = [this] { SetupWifi(); };
@@ -82,13 +86,49 @@ private:
     esp_lcd_panel_io_handle_t lcd_io_ = nullptr;
     const bool woken_ = esp_reset_reason() == ESP_RST_DEEPSLEEP;      // 是从断电睡觉里醒来的，不是刚打开电源
 
-    // 没人玩，又只靠电池：都停下来，芯片断电，只剩触摸和 BOOT 键能叫醒它。醒来等于重新开机。
+    bool touched_ = false, picked_up_ = false;      // 醒来是因为碰了它，还是拿起来了
+
+    // 芯片断电。触摸和 BOOT 键随时能叫醒它，六轴要看情况
+    [[noreturn]] static void Sleep(Nap::Next next) {
+        uint64_t pins = BIT64(TOUCH_INT_PIN) | BIT64(BOOT_BUTTON_GPIO);
+        if (next == Nap::kListen) pins |= BIT64(MOTION_INT_PIN);
+        else ESP_ERROR_CHECK(esp_sleep_enable_timer_wakeup((next == Nap::kWait ? 1 : 20) * 60 * 1000000ULL));
+        ESP_ERROR_CHECK(esp_sleep_enable_ext1_wakeup_io(pins, ESP_EXT1_WAKEUP_ANY_LOW));
+        esp_deep_sleep_start();
+    }
+
+    static tm Now() {
+        const time_t now = time(nullptr);
+        tm t = {};
+        localtime_r(&now, &t);
+        return t;
+    }
+
+    // 芯片又通电了。碰了屏幕、按了键、被拿起来，才真的醒；不然接着睡，屏幕一直没亮过
+    void WakeUpOrSleepOn() {
+        const uint64_t pins = esp_sleep_get_ext1_wakeup_status();      // 到时间了自己醒的，就是 0
+        touched_ = pins & BIT64(TOUCH_INT_PIN);
+        const bool button = pins & BIT64(BOOT_BUTTON_GPIO);
+        if (!touched_ && !button) {
+            const Nap::Next next = nap.After(pins != 0, sensors_->Moved(), Now());
+            if (next != Nap::kWake) {
+                nap.looks++;
+                Sleep(next);
+            }
+            picked_up_ = true;
+        }
+        sensors_->AfterNap(touched_ ? "touch" : button ? "button" : "being picked up", nap.looks);
+    }
+
+    // 没人玩，又只靠电池：都停下来，芯片断电。醒来等于重新开机。
     // 3.3 V 关不掉，所以屏幕和音频芯片要各自进省电模式。触摸芯片不用管，2 秒没人碰它就自己省电
     void PowerDown() {
         DisplayLockGuard lock(display_);      // 从这里起，界面不会再用屏幕、触摸和电量计
         if (!lock || !display_->MayPowerDown()) return;      // 刚刚有人碰了它，或者喊了它
         ESP_LOGI(TAG, "Nobody is playing, power down");
-        display_->SaveNow();
+        display_->BeforeNap(nap);
+        nap.ignored = picked_up_ && kids_ui_ignored() ? nap.ignored + 1 : 0;
+        nap.looks = 0;
         sensors_->BeforeNap();
         Application::GetInstance().GetAudioService().Stop();
         esp_wifi_stop();
@@ -98,19 +138,18 @@ private:
         for (int cmd : {0x28, 0x10}) esp_lcd_panel_io_tx_param(lcd_io_, (0x02 << 24) | (cmd << 8), nullptr, 0);      // 不显示，休眠
         vTaskDelay(pdMS_TO_TICKS(10));
         for (gpio_num_t pin : kHeld) gpio_hold_en(pin);
-        ESP_ERROR_CHECK(esp_sleep_enable_ext1_wakeup_io(BIT64(TOUCH_INT_PIN) | BIT64(BOOT_BUTTON_GPIO), ESP_EXT1_WAKEUP_ANY_LOW));
-        esp_deep_sleep_start();
+        Sleep(nap.ignored < Nap::kEnough ? nap.After(false, -1, Now()) : Nap::kWaitLong);
     }
 
     // 睡觉时要一直是高电平的脚：飘下来的话，屏幕和触摸芯片会复位
     static constexpr gpio_num_t kHeld[] = {LCD_RST_PIN, LCD_CS_PIN, TOUCH_RST_PIN};
 
-    // 屏幕和触摸芯片一起复位。刚被碰醒时手指多半还没抬起来，触摸芯片这时复位，会把手指按着当成没按，所以不复位它
+    // 屏幕和触摸芯片一起复位。刚被碰醒时手指多半还没抬起来，触摸芯片这时复位，会把手指按着当成没按，所以不复位它。
+    // 拿起来时手指也可能正按着：没人碰，触摸芯片就在睡觉，不会回应
     void ResetScreen() {
-        const bool touched = woken_ && (esp_sleep_get_ext1_wakeup_status() & BIT64(TOUCH_INT_PIN));
-        if (woken_) ESP_LOGI(TAG, "Woken by %s", touched ? "touch" : "button");
+        const bool pressed = touched_ || (woken_ && i2c_master_probe(i2c_bus_, ESP_LCD_TOUCH_IO_I2C_CST816S_ADDRESS, 20) == ESP_OK);
         gpio_set_level(LCD_RST_PIN, 0);
-        gpio_set_level(TOUCH_RST_PIN, touched);
+        gpio_set_level(TOUCH_RST_PIN, pressed);
         gpio_config_t cfg = {};
         cfg.pin_bit_mask = BIT64(LCD_RST_PIN) | BIT64(TOUCH_RST_PIN);
         cfg.mode = GPIO_MODE_OUTPUT;

@@ -39,6 +39,7 @@ code = '''#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <string>
 #include <vector>
 #include "louder.h"
@@ -54,7 +55,7 @@ struct MediaPlayer { static uint32_t Hash(const std::string&); };
 struct Transfer { static std::string Decode(const std::string&); static bool Allowed(const std::string&); static std::string Quote(const std::string&); };
 struct Sensors { static int64_t ToSeconds(const uint8_t bcd[7]); static void FromSeconds(int64_t utc, uint8_t bcd[7]); static int Percent(int gauge, int millivolts); };
 ''' + ''.join(func(*f) for f in (
-    ('media_player.cc', 'struct Adpcm'), ('media_player.cc', 'uint32_t MediaPlayer::Hash'), ('content.cc', 'std::string Content::Title'), ('content.cc', 'int32_t Content::Front'), ('ui/photo.c', 'static const uint8_t PATTERN['), ('ui/photo.c', 'void kids_ui_dither'), ('guoguo_display.cc', 'static std::string SixDigits'), ('guoguo_display.h', 'struct ChatWatch'),
+    ('media_player.cc', 'struct Adpcm'), ('media_player.cc', 'uint32_t MediaPlayer::Hash'), ('content.cc', 'std::string Content::Title'), ('content.cc', 'int32_t Content::Front'), ('ui/photo.c', 'static const uint8_t PATTERN['), ('ui/photo.c', 'void kids_ui_dither'), ('guoguo_display.cc', 'static std::string SixDigits'), ('guoguo_display.h', 'struct ChatWatch'), ('nap.h', 'struct Nap'),
     ('transfer.cc', 'std::string Transfer::Decode'), ('transfer.cc', 'bool Transfer::Allowed'), ('transfer.cc', 'std::string Transfer::Quote'),
     ('sensors.cc', 'int64_t Sensors::ToSeconds'), ('sensors.cc', 'void Sensors::FromSeconds'), ('sensors.cc', 'int Sensors::Percent'))) + '''
 static std::string Bytes(const char* s) { std::string out; for (; s[0] && s[1]; s += 2) out += static_cast<char>(strtol(std::string(s, 2).c_str(), nullptr, 16)); return out; }
@@ -96,6 +97,15 @@ int main() {
                 int at = 0;
                 for (size_t i = hurry; i < s.size() && !at; i++) if (w.GiveUp(s[i] == 'u' || s[i] == 's', s[i] == 'v', hurry && s[i] != 't')) at = w.seconds;
                 r = std::to_string(at);
+                break;
+            }
+            case 'N': {      // 是晃醒的吗，动之前躺了多久，几次没人玩；几时几分，哪一天；哪天玩够了
+                Nap nap;
+                tm t = {};
+                int shaken = 0, still = 0;
+                sscanf(s.c_str(), "%d %d %d %d:%d %d %d %d", &shaken, &still, &nap.ignored, &t.tm_hour, &t.tm_min, &t.tm_year, &t.tm_yday, &nap.full_day);
+                nap.bedtime = 20 * 60 + 30;
+                r = std::to_string(nap.After(shaken, still, t));
                 break;
             }
             case 'V': {      // 和 Track::NextOfClip 一样，5 个字节是 8 个采样
@@ -183,6 +193,19 @@ add('S', '00000001011325', -1)      # 没有 13 月
 chat = 'vvutsssll'
 for text, want in ((chat * 60, 0), ('!' + chat * 60, 0), ('s' * 200, 0), ('l' * 99, 30), ('v' * 99, 30), ('!' + 'l' * 99, 10), ('!' + 'v' * 99, 30), ('!' + 'v' * 13 + 'l' * 9, 15), ('!' + chat + 'l' * 99, 17), ('u' + 't' * 99, 31), ('!u' + 't' * 99, 31)):
     add('W', text, want)
+
+# 断电睡觉时拿起来要不要醒。晚安时间是 20:30，今天是 2026 年第 200 天
+WAKE, LISTEN, WAIT, WAIT_LONG = range(4)
+today = 126 * 366 + 200
+for shaken, still, ignored, clock, day, full, want in (
+        (1, 30, 0, '15:00', 200, -1, WAKE), (1, 86400, 4, '6:00', 200, -1, WAKE), (1, 29, 0, '15:00', 200, -1, WAIT), (1, 0, 0, '15:00', 200, -1, WAIT),      # 躺了一会儿才算拿起来
+        (0, -1, 0, '15:00', 200, -1, LISTEN), (0, 0, 0, '15:00', 200, -1, WAIT), (0, 50, 0, '15:00', 200, -1, WAIT),      # 自己醒来看：没动过，才又等着被拿起来
+        (1, 999, 0, '20:29', 200, -1, WAKE), (1, 999, 0, '20:30', 200, -1, WAIT_LONG), (1, 999, 0, '0:00', 200, -1, WAIT_LONG), (1, 999, 0, '5:59', 200, -1, WAIT_LONG), (0, -1, 0, '23:00', 200, -1, WAIT_LONG),      # 夜里不醒
+        (1, 999, 0, '15:00', 200, today, WAIT_LONG), (0, -1, 0, '15:00', 200, today, WAIT_LONG), (1, 999, 0, '9:00', 201, today, WAKE), (1, 999, 0, '9:00', 0, 126 * 366 + 364, WAKE),      # 今天玩够了，明天再醒
+        (0, -1, 5, '15:00', 200, -1, LISTEN), (0, 3, 5, '15:00', 200, -1, WAIT_LONG), (1, 3, 5, '15:00', 200, -1, WAIT_LONG), (1, 999, 5, '15:00', 200, -1, WAKE),      # 在车上：老是没人玩，就隔久一点再看
+        (1, -1, 0, '15:00', 200, -1, WAIT)):      # 六轴没回应，不能醒个不停
+    add('N', f'{shaken} {still} {ignored} {clock} 126 {day} {full}', want)
+add('N', '1 999 0 0:05 70 0 -1', WAKE)      # 时钟没走，不知道几点
 
 # 电量：量得准就用电量计的，差太多就按电压估；电压越高电越多
 add('P', '56 3820', 56)

@@ -98,7 +98,9 @@ void kids_ui_bedtime(bool on);                /* 晚安时间：只留小伙伴�
 void kids_ui_time_up(bool on);                /* 今天的时间用完了 */
 bool kids_ui_playing(void);                   /* 正在讲故事或者放动画。没人碰屏幕，也算在玩 */
 void kids_ui_in_use(void);                    /* 有别的事正忙着，比如手机在传照片：别调暗，也别睡。每秒告诉界面一次 */
-void kids_ui_woken(void);                     /* 睡觉时断了电，刚被碰醒：小伙伴先笑一笑。在 kids_ui_init 之前调用 */
+void kids_ui_woken(void);                     /* 睡觉时断了电，刚被叫醒：小伙伴先笑一笑。在 kids_ui_init 之前调用 */
+void kids_ui_picked_up(void);                 /* 放着没动，忽然被拿起来了：睡着就醒，屏幕暗了就变亮 */
+bool kids_ui_ignored(void);                   /* 上次醒来以后没人玩，就又睡着了 */
 
 #ifdef __cplusplus
 }
