@@ -53,6 +53,7 @@ private:
     QueueHandle_t queue_;
     const uint8_t* voice_;      // 语音包
     std::unique_ptr<Track> story_, prompt_;
+    bool fresh_ = true;         // 接下来放的和前面不是同一段
     int prompt_left_ = 0;       // 还能放多少个采样，用来只放故事的开头；0 表示不限
     std::atomic<bool> story_playing_{false};
 };

@@ -4,20 +4,23 @@ python tools/voice.py
 
 用 Windows 自带的中文语音合成，只写文件，不会出声。只适合自己家用；给别人用要换成真人录音。
 想换某一句：把录音放到存储卡的 /guoguo/say/<编号>.mp3，板子会优先用它。编号用 python tools/voice.py --list 查。
-  "SND1" u32 条数；每条 {u32 句子的哈希, u32 偏移, u32 字节数}；声音是 16 kHz 单声道 IMA ADPCM，低 4 位在前
+  "SND2" u32 条数；每条 {u32 句子的哈希, u32 偏移, u32 字节数}；声音是 16 kHz 单声道，压缩的办法见 adpcm.c
 """
 import array
 import itertools
 import json
+import os
 import re
 import struct
 import subprocess
 import sys
+import tempfile
 import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'build/voice'
+ENCODER = ROOT / 'tools/adpcm.c'
 RATE = 16000
 PARTITION = 4 << 20
 
@@ -69,32 +72,28 @@ $s.SetOutputToNull(); Write-Output ('语音：' + $v.VoiceInfo.Name)'''
         sys.exit(1)
 
 
-STEP = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307,
-        337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358,
-        5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767]
+def compile_c(source, exe, *options):
+    """用 .deps 里的 zig 编译。源文件没变就跳过"""
+    if exe.exists() and exe.stat().st_mtime > source.stat().st_mtime:
+        return
+    exe.parent.mkdir(parents=True, exist_ok=True)
+    cache = str(ROOT / '.deps/zig-cache')
+    subprocess.run([str(ROOT / '.deps/zig/ziglang/zig.exe'), 'c++' if source.suffix == '.cc' else 'cc', '-O2', '-Wall', *options, str(source), '-o', str(exe)],
+                   check=True, env={**os.environ, 'ZIG_GLOBAL_CACHE_DIR': cache, 'ZIG_LOCAL_CACHE_DIR': cache})
 
 
-def encode(pcm):
-    """IMA ADPCM：每个采样存 4 位。解码在 media_player.cc 的 Adpcm"""
-    value = index = 0
-    nibbles = bytearray()
-    for s in pcm:
-        step, diff, code = STEP[index], s - value, 0
-        if diff < 0:
-            code, diff = 8, -diff
-        delta = step >> 3
-        for bit in (4, 2, 1):
-            if diff >= step:
-                code |= bit
-                diff -= step
-                delta += step
-            step >>= 1
-        value = max(-32768, min(32767, value - delta if code & 8 else value + delta))
-        index = max(0, min(88, index + (-1 if code & 7 < 4 else (code & 7) * 2 - 6)))
-        nibbles.append(code)
-    if len(nibbles) & 1:
-        nibbles.append(0)
-    return bytes(a | b << 4 for a, b in zip(nibbles[::2], nibbles[1::2]))
+def encode(clips):
+    """压缩几段声音，见 adpcm.c。clips: [(采样, 存到哪个文件)]"""
+    if not clips:
+        return
+    exe = OUT / 'adpcm.exe'
+    compile_c(ENCODER, exe)
+    with tempfile.TemporaryDirectory(dir=OUT) as tmp:
+        raws = [Path(tmp) / str(i) for i in range(len(clips))]
+        for raw, (pcm, _) in zip(raws, clips):
+            raw.write_bytes(pcm.tobytes())
+        jobs = [str(a) for raw, (_, file) in zip(raws, clips) for a in (raw, file)]
+        subprocess.run([str(exe), *jobs], check=True)
 
 
 def samples(path):
@@ -113,26 +112,23 @@ def main():
         return
     OUT.mkdir(parents=True, exist_ok=True)
     speak([(t, OUT / f'{fnv1a(t):08x}.wav') for t in todo], RATE)
-    clips = {}
-    for t in todo:
-        wav = OUT / f'{fnv1a(t):08x}.wav'
-        packed = wav.with_suffix('.adpcm')
-        if not packed.exists() or packed.stat().st_mtime < wav.stat().st_mtime:
-            packed.write_bytes(encode(samples(wav)))
-        clips[fnv1a(t)] = packed.read_bytes()
+    files = {fnv1a(t): OUT / f'{fnv1a(t):08x}.adpcm' for t in todo}
+    old = lambda f: not f.exists() or f.stat().st_mtime < max(f.with_suffix('.wav').stat().st_mtime, ENCODER.stat().st_mtime)
+    encode([(samples(f.with_suffix('.wav')), f) for f in files.values() if old(f)])
+    clips = {h: f.read_bytes() for h, f in files.items()}
     assert len(clips) == len(todo), '有两句话的哈希撞了，改一个字'
     offset = 8 + 12 * len(clips)
     table, data = b'', b''
     for h, clip in sorted(clips.items()):
         table += struct.pack('<III', h, offset + len(data), len(clip))
         data += clip
-    pack = b'SND1' + struct.pack('<I', len(clips)) + table + data
+    pack = b'SND2' + struct.pack('<I', len(clips)) + table + data
     if len(pack) > PARTITION:
         sys.exit(f'语音包 {len(pack) / 1048576:.2f} MB，超过板子上 4 MB 的分区')
     file = ROOT / 'build/voice.bin'
     if not file.exists() or file.read_bytes() != pack:
         file.write_bytes(pack)
-    print(f'语音包 {len(clips)} 句，{len(data) * 2 / RATE:.0f} 秒，{len(pack) / 1048576:.2f} MB，占分区 {len(pack) * 100 // PARTITION}%')
+    print(f'语音包 {len(clips)} 句，{len(data) / 5 * 8 / RATE:.0f} 秒，{len(pack) / 1048576:.2f} MB，占分区 {len(pack) * 100 // PARTITION}%')
 
 
 if __name__ == '__main__':

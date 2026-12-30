@@ -15,27 +15,25 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <utility>
 
 #define TAG "MediaPlayer"
 
 static constexpr const char* kFlash = "flash:";
 static constexpr int kClipRate = 16000, kTasteSeconds = 6;
 
-// IMA ADPCM：每个采样存 4 位。编码在 tools/voice.py
+// ADPCM：每个采样存 5 位，最高一位是正负。编码在 tools/adpcm.c
 struct Adpcm {
     int value = 0, index = 0;
     int16_t Decode(int code) {
+        static constexpr int8_t kIndex[16] = {-1, -1, -1, -1, -1, -1, -1, -1, 1, 2, 4, 6, 8, 10, 13, 16};
         static constexpr int16_t kStep[89] = {
             7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307,
             337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358,
             5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767};
-        const int step = kStep[index];
-        int delta = step >> 3;
-        if (code & 4) delta += step;
-        if (code & 2) delta += step >> 1;
-        if (code & 1) delta += step >> 2;
-        value = std::clamp(code & 8 ? value - delta : value + delta, -32768, 32767);
-        index = std::clamp(index + ((code & 7) < 4 ? -1 : (code & 7) * 2 - 6), 0, 88);
+        const int size = code & 15, delta = kStep[index] * (2 * size + 1) >> 4;
+        value = std::clamp(code & 16 ? value - delta : value + delta, -32768, 32767);
+        index = std::clamp(index + kIndex[size], 0, 88);
         return static_cast<int16_t>(value);
     }
 };
@@ -105,19 +103,21 @@ public:
         return true;
     }
 
+    int loudness() const { return loudness_; }      // 原来有多响，给 Louder 用。存储卡上的文件不知道
     int permille() const { return static_cast<int>(static_cast<int64_t>(clip_ ? pos_ : ftell(file_)) * 1000 / size_); }
 
 private:
     static constexpr size_t kInSize = 4096, kOutSize = 9216;      // MP3 一帧最多 1152×2 声道×2 字节
 
-    // 语音包："SND1"、条数，然后每条 {哈希, 偏移, 字节数}
+    // 语音包："SND2"、条数，然后每条 {哈希, 偏移, 字节数}。每条声音开头两个字节是它有多响
     bool FindClip(const uint8_t* voice, uint32_t hash) {
         if (!voice) return false;
         const auto* table = reinterpret_cast<const uint32_t*>(voice + 8);
         for (uint32_t i = 0, n = table[-1]; i < n; i++, table += 3) {
             if (table[0] != hash) continue;
-            clip_ = voice + table[1];
-            size_ = static_cast<long>(table[2]);
+            clip_ = voice + table[1] + 2;
+            size_ = static_cast<long>(table[2]) - 2;
+            loudness_ = clip_[-2] | clip_[-1] << 8;
             out_ = static_cast<uint8_t*>(heap_caps_malloc(kOutSize, MALLOC_CAP_SPIRAM));
             return out_ != nullptr;
         }
@@ -127,9 +127,10 @@ private:
     bool NextOfClip(std::vector<int16_t>& pcm) {
         auto* s = reinterpret_cast<int16_t*>(out_);
         size_t n = 0;
-        for (; pos_ < static_cast<size_t>(size_) && n < 1024; pos_++) {
-            s[n++] = adpcm_.Decode(clip_[pos_] & 15);
-            s[n++] = adpcm_.Decode(clip_[pos_] >> 4);
+        for (; pos_ + 5 <= static_cast<size_t>(size_) && n < 1024; pos_ += 5) {      // 5 个字节是 8 个采样
+            uint64_t bits = 0;
+            memcpy(&bits, clip_ + pos_, 5);
+            for (int i = 0; i < 8; i++, bits >>= 5) s[n++] = adpcm_.Decode(bits & 31);
         }
         return n > 0 && Resample(s, n, kClipRate, pcm);
     }
@@ -176,14 +177,14 @@ private:
     const uint8_t* clip_ = nullptr;      // 放 Flash 里的录音时用它，不用 file_
     Adpcm adpcm_;
     long size_ = 1;
-    int out_rate_ = 0;
+    int out_rate_ = 0, loudness_ = Louder::kUnknown;
     uint8_t *in_ = nullptr, *out_ = nullptr;
     size_t pos_ = 0, len_ = 0;
     esp_audio_simple_dec_handle_t dec_ = nullptr;
     esp_ae_rate_cvt_handle_t rate_ = nullptr;
 };
 
-MediaPlayer::MediaPlayer(GuoguoCodec* codec) : codec_(codec), voice_(MapPartition("voice", "SND1")) {
+MediaPlayer::MediaPlayer(GuoguoCodec* codec) : codec_(codec), voice_(MapPartition("voice", "SND2")) {
     esp_mp3_dec_register();
     esp_pcm_dec_register();
     esp_wav_dec_register();
@@ -234,6 +235,7 @@ bool MediaPlayer::OpenPrompt(const std::string& text) {
     struct stat st;
     for (const char* ext : {".wav", ".mp3"}) if (stat((std::string(base) + ext).c_str(), &st) == 0) path = std::string(base) + ext;
     prompt_left_ = 0;
+    fresh_ = true;
     prompt_ = Track::Open(path, codec_->output_sample_rate(), voice_);
     return prompt_ != nullptr;
 }
@@ -242,6 +244,7 @@ void MediaPlayer::Handle(const Message& m) {
     switch (m.cmd) {
         case Cmd::kPlayStory:
             prompt_.reset();
+            fresh_ = true;
             story_ = Track::Open(m.text, codec_->output_sample_rate(), voice_);
             story_playing_ = story_ != nullptr;
             if (!story_ && on_ended) on_ended();
@@ -251,6 +254,7 @@ void MediaPlayer::Handle(const Message& m) {
             break;
         case Cmd::kResumeStory:
             prompt_.reset();
+            fresh_ = true;
             story_playing_ = story_ != nullptr;
             break;
         case Cmd::kStopStory:
@@ -290,7 +294,7 @@ void MediaPlayer::PlayTone(int from_hz, int to_hz, int ms) {
         if (phase > 6.2831853f) phase -= 6.2831853f;
         pcm[i] = static_cast<int16_t>(sinf(phase) * 6000 * (1 - k) * std::min(1.0f, i / 60.0f));
     }
-    codec_->PlayMedia(pcm);
+    codec_->PlayMedia(pcm, Louder::kTarget);      // 不用再放大
 }
 
 void MediaPlayer::Run() {
@@ -311,7 +315,7 @@ void MediaPlayer::Run() {
                 for (auto& s : pcm) s = static_cast<int16_t>(prompt_left_ >= fade ? s : prompt_left_ <= 0 ? 0 : s * prompt_left_ / fade), prompt_left_--;
                 if (prompt_left_ <= 0) prompt_.reset();
             }
-            codec_->PlayMedia(pcm);
+            codec_->PlayMedia(pcm, std::exchange(fresh_, false) ? track->loudness() : Louder::kContinue);
             const int p = is_story ? track->permille() : reported;
             if (is_story && p / 5 != reported / 5) {
                 reported = p;

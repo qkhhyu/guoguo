@@ -7,18 +7,17 @@
 #define AUDIO_INPUT_SAMPLE_RATE  24000
 #define AUDIO_OUTPUT_SAMPLE_RATE 24000
 #define AUDIO_INPUT_REFERENCE    true      // ES7210 第三路接喇叭回采，用来消除回声
-// 麦克风和喇叭回采各放大多少 dB。回采的线在板子上被电阻降到了十六分之一，芯片放到最大还不够，再用软件乘 AUDIO_REFERENCE_SCALE。
-// 音量最大时，回采的峰值要在 -3 到 -5 dB，麦克风不能爆音，玩具才分得清哪些是它自己的声音
-#define AUDIO_MIC_GAIN        24.0f
-#define AUDIO_REFERENCE_GAIN  37.5f
-#define AUDIO_REFERENCE_SCALE 4
+// 麦克风和喇叭回采各放大多少 dB。音量最大时，回采的峰值要在 -3 到 -5 dB，麦克风不能爆音，玩具才分得清哪些是它自己的声音。
+// 回采 24 dB 是在板子上量的：音量 100 时峰值 -5.5 dB，再加一档就会超过 -3 dB
+#define AUDIO_MIC_GAIN       24.0f
+#define AUDIO_REFERENCE_GAIN 24.0f
 
 #define AUDIO_I2S_GPIO_MCLK GPIO_NUM_2
 #define AUDIO_I2S_GPIO_WS   GPIO_NUM_38
 #define AUDIO_I2S_GPIO_BCLK GPIO_NUM_48
 #define AUDIO_I2S_GPIO_DIN  GPIO_NUM_39
 #define AUDIO_I2S_GPIO_DOUT GPIO_NUM_47
-// 不想让板子出声就改成 1：功放不通电、只输出静音数据，但播放节奏和嘴型照常
+// 改成 1 就怎么也不出声：功放不通电、只输出静音数据，但播放节奏和嘴型照常。平时在家长设置里把声音调到 0 也一样
 #define GUOGUO_QUIET 0
 #if GUOGUO_QUIET
 #define AUDIO_CODEC_PA_PIN  GPIO_NUM_NC      // 板上有下拉电阻，不接就是关

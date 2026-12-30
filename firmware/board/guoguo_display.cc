@@ -95,7 +95,8 @@ kids_host_t GuoguoDisplay::MakeHost() {
         if (text[0] && self->voice_ == KIDS_VOICE_IDLE) self->media_->Say(text);
     };
     h.sfx = [](kids_sfx_t id) {
-        static constexpr int kTone[][3] = {{520, 760, 70}, {300, 460, 90}, {420, 1300, 80}, {880, 1320, 160}, {520, 1050, 420}, {180, 90, 260}, {1500, 700, 50}};
+        // 从多高滑到多高、多少毫秒。小喇叭发不好低音，都不低于 500 Hz
+        static constexpr int kTone[][3] = {{520, 760, 70}, {600, 900, 90}, {500, 1300, 80}, {880, 1320, 160}, {520, 1050, 420}, {900, 500, 260}, {1500, 700, 50}};
         self->media_->Beep(kTone[id][0], kTone[id][1], kTone[id][2]);
     };
     h.talk = [] {
@@ -311,8 +312,8 @@ void GuoguoDisplay::EverySecond() {
     const bool chatting = state == kDeviceStateListening || state == kDeviceStateSpeaking;
     WatchChat(voice_ticks_ >= 3);
     if (++seconds_ % 10 == 0 || chatting) {      // 它自己说话时，“有人说话”应该接近 0，不然就是听见了自己
-        const int mic = codec_->TakeMicPeak(), ref = codec_->TakeRefPeak();
-        if (codec_->input_enabled()) ESP_LOGI(TAG, "%s: mic peak %d, speaker loopback peak %d, human voice %d%%", !chatting ? "Waiting" : state == kDeviceStateListening ? "Listening" : "Speaking", mic, ref, chatting ? voice_ticks_ * 100 / ticks_ : 0);
+        const int mic = codec_->TakeMicPeak(), ref = codec_->TakeRefPeak(), pauses = codec_->TakePauses();
+        if (codec_->input_enabled()) ESP_LOGI(TAG, "%s: mic peak %d, speaker loopback peak %d, human voice %d%%, paused %d times", !chatting ? "Waiting" : state == kDeviceStateListening ? "Listening" : "Speaking", mic, ref, chatting ? voice_ticks_ * 100 / ticks_ : 0, pauses);
         ticks_ = voice_ticks_ = 0;
     }
     if (seconds_ % 60 == 0) ESP_LOGI(TAG, "PSRAM free %u KB (lowest %u KB)", static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM) / 1024));

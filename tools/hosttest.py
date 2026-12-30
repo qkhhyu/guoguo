@@ -2,7 +2,6 @@
 import array
 import datetime
 import math
-import os
 import random
 import re
 import struct
@@ -42,6 +41,7 @@ code = '''#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>
+#include "louder.h"
 struct Content {
     static std::string Title(const std::string&);
     struct Size { uint16_t w, h; };
@@ -98,7 +98,40 @@ int main() {
                 r = std::to_string(at);
                 break;
             }
-            case 'V': { Adpcm d; for (unsigned char c : Bytes(s.c_str())) r += std::to_string(d.Decode(c & 15)) + ' ', r += std::to_string(d.Decode(c >> 4)) + ' '; break; }
+            case 'V': {      // 和 Track::NextOfClip 一样，5 个字节是 8 个采样
+                Adpcm d;
+                const std::string b = Bytes(s.c_str());
+                for (size_t at = 0; at + 5 <= b.size(); at += 5) {
+                    uint64_t bits = 0;
+                    memcpy(&bits, b.data() + at, 5);
+                    for (int i = 0; i < 8; i++, bits >>= 5) r += std::to_string(d.Decode(bits & 31)) + ' ';
+                }
+                break;
+            }
+            case 'L': {      // 每次送多少个采样，然后是几段声音：多响:采样
+                Louder l;
+                std::vector<int16_t> all, part;
+                char* p = line + 2;
+                const size_t step = strtoul(p, &p, 10);
+                while (*p == ' ') {
+                    int level = strtol(p + 1, &p, 10);
+                    char* end = strchr(++p, ' ');
+                    if (!end) end = p + strlen(p);
+                    const std::string b = Bytes(std::string(p, end).c_str());
+                    p = end;
+                    const auto* x = reinterpret_cast<const int16_t*>(b.data());
+                    for (size_t i = 0, n = b.size() / 2; i < n; i += step, level = Louder::kContinue) {
+                        part.assign(x + i, x + std::min(i + step, n));
+                        l.Process(part, level);
+                        all.insert(all.end(), part.begin(), part.end());
+                    }
+                }
+                part.clear();
+                l.Finish(part);
+                all.insert(all.end(), part.begin(), part.end());
+                for (int v : all) r += std::to_string(v) + ' ';
+                break;
+            }
         }
         printf("%s\\n", r.c_str());
     }
@@ -107,8 +140,7 @@ int main() {
 out = ROOT / 'build/hosttest'
 out.mkdir(parents=True, exist_ok=True)
 (out / 'a.cc').write_text(code, 'utf-8')
-zig, cache = ROOT / '.deps/zig/ziglang/zig.exe', str(ROOT / '.deps/zig-cache')
-subprocess.run([str(zig), 'c++', '-std=c++20', '-O1', '-Wall', str(out / 'a.cc'), '-o', str(out / 'a.exe')], check=True, env={**os.environ, 'ZIG_GLOBAL_CACHE_DIR': cache, 'ZIG_LOCAL_CACHE_DIR': cache})
+voice.compile_c(out / 'a.cc', out / 'a.exe', '-std=c++20', '-I', str(BOARD))
 
 
 def same(want):
@@ -160,14 +192,61 @@ add('P', '-1 3800', 50)
 for mv in range(3200, 4250, 10):
     add('P', f'-1 {mv}', '0~100', lambda g: 0 <= int(g) <= 100)
 
-# 声音：压缩再解开，和原来的差别要小
+# 录音：压缩再解开，和原来的差别要小
 wave = array.array('h', (int(12000 * math.sin(i * i / 9000) * math.sin(i / 400)) for i in range(8000)))
-packed = voice.encode(wave)
+voice.encode([(wave, out / 'wave.adpcm')])
+packed = (out / 'wave.adpcm').read_bytes()
 def close(got):
     back = list(map(int, got.split()))
     noise = sum((a - b) ** 2 for a, b in zip(wave, back)) / len(wave)
-    return len(back) == len(wave) and 10 * math.log10(sum(a * a for a in wave) / len(wave) / noise) > 18
-add('V', packed.hex(), '信噪比大于 18 dB', close)
+    return len(back) == len(wave) and 10 * math.log10(sum(a * a for a in wave) / len(wave) / noise) > 25
+add('V', packed[2:].hex(), '信噪比大于 25 dB', close)
+
+# 送到喇叭之前的处理。loud 是有效值，tone 是一段单音
+TARGET, CEILING = (int(re.search(rf'{k} = (\d+)', (BOARD / 'louder.h').read_text('utf-8'))[1]) for k in ('kTarget', 'kCeiling'))
+loud = lambda x: math.sqrt(sum(v * v for v in x) / len(x))
+tone = lambda size, seconds, hz=1000: [int(size * math.sin(2 * math.pi * hz * i / 24000)) for i in range(int(24000 * seconds))]
+def play(check, *parts, step=1536):
+    n = sum(len(x) for _, x in parts)
+    text = ' '.join(f'{level}:{array.array("h", x).tobytes().hex()}' for level, x in parts)
+    add('L', f'{step} {text}', check.__doc__, lambda got: (lambda y: len(y) == n and check(y))(list(map(int, got.split()))))
+jump = lambda x: max(abs(a - b) for a, b in zip(x, x[1:]))
+def about(level, x):
+    return abs(20 * math.log10(loud(x) / level)) < 1
+def known(y):
+    """知道多响：从头到尾都调到一样响"""
+    return about(TARGET, y[2400:-2400])
+def learned(y):
+    """不知道多响：半秒以后就调好了"""
+    return about(TARGET, y[12000:-2400])
+def most(y):
+    """特别轻的，最多放大到五倍"""
+    return about(5 * 200 / math.sqrt(2), y[2400:-2400])
+def flat(y):
+    """再响也不削顶"""
+    return CEILING * 0.9 < max(map(abs, y)) <= CEILING
+def smooth_stop(y):
+    """停在半路上、换成另一段，都不会“啪”一声"""
+    return jump(y) < 1.1 * jump(y[2400:9600]) and abs(y[-1]) < 200 and abs(y[0]) < 200
+def no_hum(y):
+    """小喇叭发不出的 50 Hz 去掉九成"""
+    return loud(y[2400:-2400]) < 0.1 * TARGET
+def same_pieces(y):
+    """一次送多少都一样"""
+    whole.append(y)
+    return y == whole[0]
+whole = []
+for size in (2000, 5000, 9000):
+    play(known, (int(size / math.sqrt(2)), tone(size, 1)))
+    play(learned, (0, tone(size, 2)))
+play(most, (100, tone(200, 1)))
+bang = [32767 if i // 240 % 9 == 0 and i // 12 % 2 else -32768 if i // 240 % 9 == 0 else v // 8 for i, v in enumerate(tone(9000, 1))]
+play(flat, (1000, bang))
+play(flat, (0, bang))
+play(smooth_stop, (7071, tone(10000, 0.5)[:12006]), (7071, [-v for v in tone(10000, 0.5)][6:12006]))      # 都断在最高点上
+play(no_hum, (TARGET, tone(9000, 1, 50)))
+for step in (1536, 1440, 377, 5000, 50):
+    play(same_pieces, (0, bang[:9000]), (3000, tone(4000, 0.3, 700)), step=step)
 
 # 照片的颜色：和插画、电脑工具用的办法一致，纯黑、纯白不变，平均颜色也不变
 pattern = [int(n) for n in re.search(r'const B = \[(.*?)\]', (ROOT / 'tools/art.mjs').read_text('utf-8'), re.S)[1].split(',')]
@@ -210,7 +289,7 @@ if rising != sorted(rising):
 pack = (ROOT / 'build/voice.bin').read_bytes()
 table = {h: (at, size) for h, at, size in struct.iter_unpack('<III', pack[8:8 + 12 * struct.unpack_from('<I', pack, 4)[0]])}
 missing = [p for p in voice.phrases() if voice.fnv1a(p) not in table]
-broken = pack[:4] != b'SND1' or any(at + size > len(pack) for at, size in table.values())
+broken = pack[:4] != b'SND2' or any(at + size > len(pack) for at, size in table.values())
 magic = re.search(r'MapPartition\("voice", "(\w+)"\)', (BOARD / 'media_player.cc').read_text('utf-8'))[1]
-print(f'{len(cases) - len(bad)}/{len(cases)} 项一致；语音包 {len(table)} 句，缺 {len(missing)} 句 {missing[:5]}{"，格式不对" if broken or magic != "SND1" else ""}')
-sys.exit(1 if bad or missing or broken or magic != 'SND1' or len(got) != len(cases) else 0)
+print(f'{len(cases) - len(bad)}/{len(cases)} 项一致；语音包 {len(table)} 句，缺 {len(missing)} 句 {missing[:5]}{"，格式不对" if broken or magic != "SND2" else ""}')
+sys.exit(1 if bad or missing or broken or magic != 'SND2' or len(got) != len(cases) else 0)

@@ -55,6 +55,7 @@ partition_table_get_partition_info(size "--partition-name assets" "size")\n`],
   // 我们有自己的字库，不带小智那份 1.3 MB 的，它的分区已经让出来了
   ['    if(BUILTIN_TEXT_FONT)\n        list(APPEND BUILD_ARGS "--builtin_text_font"', '    if(BUILTIN_TEXT_FONT AND NOT CONFIG_BOARD_TYPE_GUOGUO_185B)\n        list(APPEND BUILD_ARGS "--builtin_text_font"'],
 ]);
+patch('main/audio/codecs/box_audio_codec.h', [['class BoxAudioCodec : public AudioCodec {\nprivate:', 'class BoxAudioCodec : public AudioCodec {\nprotected:']]);      // 我们要自己定音量怎么换算
 patch('main/assets.cc', [      // 也不用服务器把每个字的图形跟着文字发过来，省流量和内存
   ['.glyph_push = true,\n        .bundle = NOTO_FONT_BUNDLE_ID,', '.glyph_push = false,\n        .bundle = NOTO_FONT_BUNDLE_ID,'],
 ]);
