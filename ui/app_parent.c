@@ -13,7 +13,7 @@ enum { P_VOLUME, P_BRIGHT, P_MINUTES, P_BEDTIME, DIALS, P_FRIEND = DIALS, P_NET,
 
 typedef struct { kids_setting_t id; const char *title, *unit; int min, max, step; } dial_t;
 static const dial_t DIAL[DIALS] = {
-    [P_VOLUME] = {KIDS_SET_VOLUME, "最大音量", "%", 20, 80, 5},
+    [P_VOLUME] = {KIDS_SET_VOLUME, "最大音量", "%", 0, 100, 5},      /* 0 是静音 */
     [P_BRIGHT] = {KIDS_SET_BRIGHT, "屏幕亮度", "%", 10, 100, 5},
     [P_MINUTES] = {KIDS_SET_MINUTES, "每天玩多久", "分钟", 10, 90, 5},
     [P_BEDTIME] = {KIDS_SET_BEDTIME, "晚安时间", "之后只能听故事", 18 * 60, 22 * 60, 15},
@@ -138,6 +138,7 @@ static void dial_refresh(void)
     const int v = S.set[d->id];
     if (page == P_BEDTIME) lv_label_set_text_fmt(value, "%d:%02d", v / 60, v % 60);
     else lv_label_set_text_fmt(value, "%d", v);
+    lv_label_set_text_static(unit, page == P_VOLUME && !v ? "静音" : d->unit);
 }
 static void turned(lv_event_t *e)
 {
@@ -152,7 +153,7 @@ static void turned(lv_event_t *e)
 static void heard(lv_event_t *e)      /* 调完音量松手，用新的音量说一声 */
 {
     LV_UNUSED(e);
-    H->say("嘿哟！");
+    if (S.set[KIDS_SET_VOLUME]) H->say("嘿哟！");
 }
 static void dial_page(void)
 {
@@ -164,7 +165,7 @@ static void dial_page(void)
     if (page == P_VOLUME) lv_obj_add_event_cb(arc, heard, LV_EVENT_RELEASED, NULL);
     text(root_, &font_cn_26, INK, MID, 82, d->title);
     value = text(root_, &font_num_64, T->main, MID, 126, "");
-    text(root_, &font_cn_26, SOFT, MID, 194, d->unit);
+    unit = text(root_, &font_cn_26, SOFT, MID, 194, "");
     label_in(button(106, 262, 60, 60, PEACH, open_page, (page + DIALS - 1) % DIALS), &font_cn_26, INK, 0, "<");
     label_in(button(254, 262, 60, 60, PEACH, open_page, (page + 1) % DIALS), &font_cn_26, INK, 0, ">");
     dial_refresh();

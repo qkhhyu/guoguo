@@ -268,6 +268,12 @@ const qr = (ui) => { const f = ui.rgb(), px = new Uint8ClampedArray(360 * 360 * 
   for (const n of names) { titles &&= ui.texts().includes(n); turn(); ids.push(saved()); if (n !== names[0]) snap(); ui.tap(254, 262); ui.run(100); }
   ok('调完音量松手，用新的音量说一声；别的转盘不出声', ui.said().filter(s => s === '嘿哟！').length === 1);
   ok('四个转盘能转、能保存，箭头挨个翻', titles && ids.join() === '0,4,1,2' && ui.texts().includes(names[0]), ids.join());
+  const at = (deg) => [Math.cos, Math.sin].map(f => Math.round(180 + 149 * f(deg * Math.PI / 180))), slide = (from, to) => { for (let i = 0; i <= 12; i++) { ui.ex.ui_touch(...at(from + (to - from) * i / 12), 1); ui.run(33); } ui.ex.ui_touch(...at(to), 0); ui.run(100); };
+  const spoken = ui.said().length;
+  slide(270, 150); snap();
+  ok('音量转到头是静音，松手也不出声', did('setting').endsWith('0,0') && ui.texts().includes('静音') && ui.said().length === spoken, did('setting').split('|').at(-1));
+  slide(150, 390);
+  ok('转到另一头是 100', did('setting').endsWith('0,100') && ui.texts().includes('%') && ui.said().length === spoken + 1, did('setting').split('|').at(-1));
   ui.tap(106, 262); ui.run(100);
   ok('左箭头往回翻', ui.texts().includes(names[3]));
   ui.tap(...HOME); ui.run(200);

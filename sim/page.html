@@ -73,9 +73,9 @@ function tree(k){
 tree(0);
 
 // 声音：提示音现场合成，说话用浏览器朗读
-let ac,muted=true,level=0,speaking=0;
-const beep=(f0,f1,t,type='sine',v=.16,d=0)=>{if(!ac||muted)return;const o=ac.createOscillator(),g=ac.createGain(),n=ac.currentTime+d;o.type=type;o.frequency.setValueAtTime(f0,n);o.frequency.exponentialRampToValueAtTime(f1,n+t);g.gain.setValueAtTime(v,n);g.gain.exponentialRampToValueAtTime(.001,n+t);o.connect(g).connect(ac.destination);o.start(n);o.stop(n+t)};
-const SFX=[()=>beep(520,760,.1),()=>beep(300,460,.14,'triangle',.12),()=>beep(420,1300,.09),()=>{beep(880,900,.12);beep(1320,1330,.2,'sine',.14,.09)},()=>[523,659,784,1047].forEach((f,i)=>beep(f,f*1.01,.24,'triangle',.18,i*.12)),()=>beep(180,90,.5,'triangle',.1),()=>{beep(1800,900,.04,'square',.05);beep(1200,600,.05,'square',.05,.07)}];
+let ac,muted=true,loud=1,level=0,speaking=0;      // loud：家长设置里的音量，0 是静音
+const beep=(f0,f1,t,type='sine',v=.16,d=0)=>{if(!ac||muted||!loud)return;v*=loud;const o=ac.createOscillator(),g=ac.createGain(),n=ac.currentTime+d;o.type=type;o.frequency.setValueAtTime(f0,n);o.frequency.exponentialRampToValueAtTime(f1,n+t);g.gain.setValueAtTime(v,n);g.gain.exponentialRampToValueAtTime(.001,n+t);o.connect(g).connect(ac.destination);o.start(n);o.stop(n+t)};
+const SFX=[()=>beep(520,760,.1),()=>beep(600,900,.14,'triangle',.12),()=>beep(500,1300,.09),()=>{beep(880,900,.12);beep(1320,1330,.2,'sine',.14,.09)},()=>[523,659,784,1047].forEach((f,i)=>beep(f,f*1.01,.24,'triangle',.18,i*.12)),()=>beep(900,500,.5,'triangle',.1),()=>{beep(1800,900,.04,'square',.05);beep(1200,600,.05,'square',.05,.07)}];
 let voice;
 const pick=()=>{try{const v=speechSynthesis.getVoices().filter(v=>/^zh/i.test(v.lang));voice=v.find(v=>/xiaoyi|xiaoxiao|yaoyao|tingting|huihui/i.test(v.name))||v[0]}catch{}};
 pick();try{speechSynthesis.addEventListener('voiceschanged',pick)}catch{}
@@ -85,8 +85,8 @@ function say(text){
   if(!text)return Promise.resolve();
   cap.textContent=text.length>60?text.slice(0,54)+'……':text;
   const read=wait(500+text.length*170);
-  if(muted||!ac||!voice)return read;
-  return Promise.race([wait(1500+text.length*420),new Promise(r=>{const u=new SpeechSynthesisUtterance(text);u.lang='zh-CN';u.voice=voice;u.rate=.95;u.pitch=1.35;u.onend=r;u.onerror=()=>read.then(r);if(id===speaking)speechSynthesis.speak(u)})]);
+  if(muted||!loud||!ac||!voice)return read;
+  return Promise.race([wait(1500+text.length*420),new Promise(r=>{const u=new SpeechSynthesisUtterance(text);u.lang='zh-CN';u.voice=voice;u.volume=Math.min(1,loud);u.rate=.95;u.pitch=1.35;u.onend=r;u.onerror=()=>read.then(r);if(id===speaking)speechSynthesis.speak(u)})]);
 }
 
 let ex,mood=0,turn=0,bed=false,done=false,kind=0,off=false;
@@ -122,7 +122,7 @@ async function listen(){
 const bytes=async s=>new Uint8Array(await new Response(new Blob([Uint8Array.from(atob(s),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
 (async()=>{
   const[w,a,f]=await Promise.all([bytes(WASM),bytes(ART),bytes(FONT)]);
-  const env={say:p=>{say(str(p))},sfx:i=>SFX[i]?.(),talk:()=>{if(mood===1){hush();cap.textContent='不聊了。'}else listen()},hang_up:hush,log:p=>console.warn(str(p)),setting:(i,v)=>{if(i===3)friendChanged(v)},event:()=>{}};
+  const env={say:p=>{say(str(p))},sfx:i=>SFX[i]?.(),talk:()=>{if(mood===1){hush();cap.textContent='不聊了。'}else listen()},hang_up:hush,log:p=>console.warn(str(p)),setting:(i,v)=>{if(i===0)loud=v/60;if(i===3)friendChanged(v)},event:()=>{}};
   ex=(await WebAssembly.instantiate(w,{env,wasi_snapshot_preview1:new Proxy({},{get:(_,k)=>k==='proc_exit'?()=>{throw new Error('界面程序中止')}:()=>0})})).instance.exports;
   ex._initialize?.();
   const put=d=>{const p=ex.ui_alloc(d.length);new Uint8Array(ex.memory.buffer).set(d,p);return p};
