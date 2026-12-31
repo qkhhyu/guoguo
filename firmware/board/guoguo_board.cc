@@ -109,7 +109,8 @@ private:
         touched_ = pins & BIT64(TOUCH_INT_PIN);
         const bool button = pins & BIT64(BOOT_BUTTON_GPIO), shaken = esp_sleep_get_wakeup_causes() & BIT(ESP_SLEEP_WAKEUP_EXT0);      // 都不是，就是到时间了自己醒的
         if (!touched_ && !button) {
-            const Nap::Next next = nap.After(shaken, sensors_->Moved(), Now());
+            Nap::Next next = nap.After(shaken, sensors_->Moved(), Now());
+            if (next == Nap::kWake && !sensors_->StillMoving()) next = Nap::kListen;      // 只是磕了一下桌子
             if (next != Nap::kWake) {
                 nap.looks++;
                 Sleep(next);
@@ -260,7 +261,7 @@ private:
             if (woken_ && seconds < 3) return;      // 就是叫醒它的那一下
             // 刚打开电源时按一下：重新配网。平时按一下：回桌面
             if (!woken_ && seconds < 60 && Application::GetInstance().GetDeviceState() == kDeviceStateStarting) SetupWifi();
-            else display_->GoHome();
+            else Application::GetInstance().Schedule([this] { display_->GoHome(); });      // 按键在定时器的任务里，不要让别的定时器陪着等界面的锁
         });
     }
 

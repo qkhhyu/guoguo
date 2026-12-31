@@ -30,11 +30,12 @@
 ## 改固件
 
 1. 改 `firmware/board/`。不要直接改 `.deps/xiaozhi`，下次构建会被覆盖；必须动小智代码时，加到 `tools/firmware.mjs` 的 `patch()`。
-2. `node tools/syntax.mjs`，几十秒内只检查我们自己的文件。新加的源文件，要完整编译过一次它才查得到。
+2. `node tools/syntax.mjs`，几十秒内只检查我们自己的文件和 `patch()` 改过的小智文件。新加的源文件，要完整编译过一次它才查得到。
 3. `node tools/firmware.mjs`，完整编译但不烧录。第一次约 20 分钟，之后只编改动的部分。电脑内存紧张时会自动减少并行；`JOBS=2` 可以再降。
 4. 改了不碰硬件的函数，运行 `python tools/hosttest.py` 在电脑上对照。
 5. 拔掉 USB 只靠电池时，5 分钟没人玩就断电，插回电脑也看不到串口：先碰一下屏幕。插着电脑不会断电。
-6. 不能出声时也能查声音：测试用的固件里把功放脚 `AUDIO_CODEC_PA_PIN` 换成 `GPIO_NUM_NC`，喇叭就不响，再看喇叭回采（`InputData` 的第二路）。
+6. 板子自己重启过没有，看日志：每分钟有一行写着出错过几次、最后一次停在哪里（`crashed 1 times, last in …`），不用重新开机。整个现场在 `coredump` 分区里，要和那一版的 `xiaozhi.elf` 一起看，所以每次烧完把 `.deps/xiaozhi/build/xiaozhi.elf` 存成 `backup/guoguo-版本号.elf`。用 ESP-IDF 的 Python 运行 `python -m esp_coredump --chip esp32s3 -p COM27 info_corefile backup/guoguo-版本号.elf`，板子会重启一下。现场里可能有聊天的文字和 Wi-Fi 密码，不要外传。
+7. 不能出声时也能查声音：测试用的固件里把功放脚 `AUDIO_CODEC_PA_PIN` 换成 `GPIO_NUM_NC`，喇叭就不响，再看喇叭回采（`InputData` 的第二路）。
 
 烧录和还原都用 ESP-IDF 自带的 esptool，端口以实际为准：
 
@@ -83,6 +84,7 @@
 - 控件的指针在换页后就失效。别的任务随时会送来电量、进度之类的消息，用之前先确认画面还是那一页。
 - 界面里不用 LVGL 的阴影、模糊、旋转、缩放。要立体感就画进 SVG。照片的缩放是 `ui/photo.c` 自己画的。
 - LVGL 一帧最多记 32 块变化区域，超过会整屏重绘。很多小东西一起动时分批更新。
+- 控件不要随便多套一层。画的时候每层多用约 600 字节的栈，界面任务一共只有 8 KB，见 architecture.md 的“线程”。
 - 状态没变就不要改控件。`check.mjs` 会统计每帧重绘比例，超限就算失败。
 - 同一时间只开一个应用，关闭时停掉自己的定时器和播放。
 

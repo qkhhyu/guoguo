@@ -111,6 +111,7 @@ static void *alloc_big(size_t bytes)
 }
 static void free_big(void *p)
 {
+    if (!p) return;      /* 和板子上一样，没要到的也可以还 */
     size_t *q = (size_t *)p - 16 / sizeof(size_t);
     art_bytes -= (uint32_t)q[0];
     free(q);
@@ -201,6 +202,7 @@ EXPORT(ui_offline) void ui_offline(int on) { kids_ui_offline(on); }
 EXPORT(ui_in_use) void ui_in_use(void) { kids_ui_in_use(); }
 EXPORT(ui_picked_up) void ui_picked_up(void) { kids_ui_picked_up(); }
 EXPORT(ui_ignored) int ui_ignored(void) { return kids_ui_ignored(); }
+EXPORT(ui_called) int ui_called(void) { return kids_ui_called(); }
 EXPORT(ui_bedtime) void ui_bedtime(int on) { kids_ui_bedtime(on); }
 EXPORT(ui_time_up) void ui_time_up(int on) { kids_ui_time_up(on); }
 /* 屏幕上现在有哪些文字，给自动检查用 */

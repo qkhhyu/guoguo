@@ -101,6 +101,7 @@ void kids_ui_in_use(void);                    /* 有别的事正忙着，比如�
 void kids_ui_woken(void);                     /* 睡觉时断了电，刚被叫醒：小伙伴先笑一笑。在 kids_ui_init 之前调用 */
 void kids_ui_picked_up(void);                 /* 放着没动，忽然被拿起来了：睡着就醒，屏幕暗了就变亮 */
 bool kids_ui_ignored(void);                   /* 上次醒来以后没人玩，就又睡着了 */
+bool kids_ui_called(void);                    /* 听见有人喊它的名字，要不要开始聊。不聊的话，该说什么界面自己会说 */
 
 #ifdef __cplusplus
 }

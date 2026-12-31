@@ -438,6 +438,9 @@ const qr = (ui) => { const f = ui.rgb(), px = new Uint8ClampedArray(360 * 360 * 
   ok('晚安时间、今天玩够了，1 分钟就睡', near(late, 60) && near(enough, 60), `${late} 秒，${enough} 秒`);
   until(3); lift(); const full = rest(); ui.ex.ui_time_up(0); ui.ex.ui_bedtime(1); ui.run(900); lift(); const night = rest(); ui.ex.ui_bedtime(0); ui.run(900); ui.ex.ui_time_up(1); ui.run(900);
   ok('晚安时间、今天玩够了，拿起来不醒', full === 3 && night === 3);
+  const called = () => { const n = ui.said().length, yes = ui.ex.ui_called(); ui.run(700); return [yes, ui.said().slice(n).join()].join(':'); }, tired = '0:我困啦，明天再来找我玩吧';
+  const deaf = called(); poke(); const answer = called(); snap(); ui.ex.ui_time_up(0); ui.ex.ui_bedtime(1); ui.run(900); const story = called(); until(3); const hush2 = called(), off2 = rest(); ui.ex.ui_bedtime(0); ui.run(900); const day = called(); ui.ex.ui_time_up(1); ui.run(900);
+  ok('喊它的名字：今天玩够了只说明天再来；晚安时间睡着了就不理，醒着还能聊', deaf === '0:' && answer === tired && story === '1:' && hush2 === '0:' && off2 === 3 && day === '1:', [deaf, answer, story, hush2, off2, day].join(' '));
   ui.ex.ui_time_up(0); ui.run(900); const dark = rest(); poke(); snap();
   ok('睡着时过了半夜，不会自己亮起来；醒来又能玩了', dark === 3 && ui.ex.ui_open(1) === 1);
   ui.run(1000); ui.ex.ui_open(0); ui.run(1000);

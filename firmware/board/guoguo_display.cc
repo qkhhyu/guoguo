@@ -13,6 +13,7 @@
 #include "transfer.h"
 
 #include <esp_app_desc.h>
+#include <esp_core_dump.h>
 #include <esp_heap_caps.h>
 #include <esp_log.h>
 #include <esp_lvgl_port.h>
@@ -35,6 +36,24 @@ static constexpr int kTickMs = 50;
 // 亮度存在小智自己的 display/brightness 里，这样说“亮一点”和在设置里调是同一个值
 static constexpr const char* kSettingKeys[KIDS_SET_COUNT] = {"volume", "minutes", "bedtime", "friend", nullptr, "text"};
 static GuoguoDisplay* self;      // 界面的回调是 C 函数，靠它找到对象
+
+// 出错重启过几次，最后一次停在哪里。每分钟写进日志，插上电脑就看得到，不用重新开机。整个现场怎么看，见 AGENTS.md
+static std::string Crashes() {
+    Settings s("guoguo", true);
+    const int why = esp_reset_reason();
+    int times = s.GetInt("crashes", 0);
+    for (int bad : {ESP_RST_PANIC, ESP_RST_INT_WDT, ESP_RST_TASK_WDT, ESP_RST_WDT, ESP_RST_BROWNOUT, ESP_RST_CPU_LOCKUP}) if (why == bad) s.SetInt("crashes", ++times);
+    std::string text = "Reset reason " + std::to_string(why) + ", crashed " + std::to_string(times) + " times";
+    auto last = std::make_unique<esp_core_dump_summary_t>();
+    if (esp_core_dump_image_check() != ESP_OK || esp_core_dump_get_summary(last.get()) != ESP_OK) return text;
+    text = text + ", last in " + last->exc_task;
+    for (uint32_t i = 0; i < last->exc_bt_info.depth; i++) {
+        char pc[12];
+        snprintf(pc, sizeof(pc), " 0x%08x", static_cast<unsigned>(last->exc_bt_info.bt[i]));
+        text += pc;
+    }
+    return text;
+}
 
 GuoguoDisplay::GuoguoDisplay(esp_lcd_panel_io_handle_t io, esp_lcd_panel_handle_t panel, esp_lcd_touch_handle_t touch, Sensors& sensors) : sensors_(sensors) {
     self = this;
@@ -157,6 +176,7 @@ void GuoguoDisplay::SetupUI() {
     media_ = std::make_unique<MediaPlayer>(codec_);
     media_->on_progress = [this](int p) { progress_ = p; };
     media_->on_ended = [this] { ended_ = true; };
+    crashes_ = Crashes();
     {
         Settings s("guoguo", false);
         for (int i = 0; i < KIDS_SET_COUNT; i++) if (kSettingKeys[i]) settings_[i] = s.GetInt(kSettingKeys[i], settings_[i]);
@@ -297,6 +317,23 @@ void GuoguoDisplay::Tick() {
     }
 }
 
+// 很小的声音不算喊它。2026-12-31 听了半小时：没人喊，它却答应了四次，最响的一下分别只有 435、339、791、201；挨着它说话有 500～2300。
+// 平常喊它最响的一下要是 1200，这个数在 450～1000 之间，看是谁的声音
+static constexpr int kFaint = 300;
+
+bool GuoguoDisplay::Called() {
+    if (!ready_) return false;
+    const int loud = codec_->loudness();
+    bool answer = loud >= kFaint;
+    if (answer) {
+        DisplayLockGuard lock(this);
+        answer = kids_ui_called();
+    }
+    ESP_LOGI(TAG, "Heard its name, loudness %d: %s", loud, answer ? "answer" : "ignore");
+    return answer;
+}
+bool GuoguoCalled() { return self->Called(); }      // 小智的主任务来问，见 tools/firmware.mjs
+
 // 刚开机还没连上网时先记着，屏幕上是“等我一下……”，一连上就开始听。等不到的话，见 ReportStatus
 void GuoguoDisplay::Talk() {
     auto& app = Application::GetInstance();
@@ -355,7 +392,7 @@ void GuoguoDisplay::EverySecond() {
         if (codec_->input_enabled()) ESP_LOGI(TAG, "%s: mic peak %d, speaker loopback peak %d, human voice %d%%, paused %d times", !chatting ? "Waiting" : state == kDeviceStateListening ? "Listening" : "Speaking", mic, ref, chatting ? voice_ticks_ * 100 / ticks_ : 0, pauses);
         ticks_ = voice_ticks_ = 0;
     }
-    if (seconds_ % 60 == 0) ESP_LOGI(TAG, "PSRAM free %u KB (lowest %u KB). %s", static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM) / 1024), sensors_.nap().c_str());
+    if (seconds_ % 60 == 0) ESP_LOGI(TAG, "PSRAM free %u KB (lowest %u KB). %s. %s", static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM) / 1024), crashes_.c_str(), sensors_.nap().c_str());
 
     sensors_.EverySecond();
     const time_t now = time(nullptr);

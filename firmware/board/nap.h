@@ -1,7 +1,10 @@
 // 断电睡觉时，拿起来要不要醒。不碰硬件，在电脑上测（tools/hosttest.py）。
 // 放在包里、车上会一直晃，夜里翻身也会碰到。每次都亮的话，电池半天就用完了，还会吵醒孩子。
 #pragma once
+#include <algorithm>
+#include <cstdint>
 #include <ctime>
+#include <utility>
 
 struct Nap {
     int bedtime = 0;       // 晚安时间，从零点算起的分钟数
@@ -27,5 +30,17 @@ struct Nap {
         if (shaken && still >= kStill && !quiet) return kWake;
         if (!shaken && still < 0 && !quiet) return kListen;
         return quiet || ignored >= kEnough ? kWaitLong : kWait;
+    }
+};
+
+// 醒着时，是不是被拿起来了。磕一下桌子，六轴只觉得动了一两下；拿起来会接着动
+struct Lift {
+    static constexpr int kMoves = 4, kWithin = 2000;      // 两秒里动四次才算
+    int64_t at[kMoves] = {}, last = 0;                    // 最近几次动，上次被拿着动，都是开机后第几毫秒
+
+    bool Moved(int64_t now) {      // 每动一次来问一次
+        std::copy(at + 1, at + kMoves, at);
+        at[kMoves - 1] = now;
+        return now - at[0] <= kWithin && now - std::exchange(last, now) >= Nap::kStill * 1000;
     }
 };

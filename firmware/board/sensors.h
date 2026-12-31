@@ -1,6 +1,8 @@
 // 板上三个小芯片：电量（BQ27220）、时钟（PCF85063）、六轴（QMI8658）。
 // 哪个没有回应就当它不存在，不影响开机。六轴只用来知道玩具动没动。
 #pragma once
+#include "nap.h"
+
 #include <driver/i2c_master.h>
 
 #include <atomic>
@@ -19,6 +21,7 @@ public:
 
     int Moved();                                        // 上次问过以后动了的话，动之前躺了多少秒；没动过是 -1
     bool PickedUp();                                    // 躺着没动，刚刚被拿起来了。界面隔 50 毫秒问一次
+    bool StillMoving();                                 // 断电睡觉时动了一下，醒来看它是不是还在动。最多看一秒
 
     void BeforeNap();                                   // 断电睡觉前、醒来后调用
     void AfterNap(const char* woken_by, int looks);
@@ -40,6 +43,7 @@ private:
     i2c_master_bus_handle_t bus_;
     i2c_master_dev_handle_t gauge_ = nullptr, clock_ = nullptr, motion_ = nullptr;
     int motion_level_ = 1;              // 上次看到的 INT1
+    Lift lift_;
     std::atomic<int> battery_{-1};
     std::atomic<bool> charging_{false};
     std::atomic<int> draining_{0};      // 连着几次看到电池在放电

@@ -34,13 +34,17 @@ def func(file, start):
 
 # 每行一个用例：函数的代号，空格，参数。字节用十六进制写
 code = '''#include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <functional>
+#include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 #include "louder.h"
 struct Content {
@@ -55,7 +59,7 @@ struct MediaPlayer { static uint32_t Hash(const std::string&); };
 struct Transfer { static std::string Decode(const std::string&); static bool Allowed(const std::string&); static std::string Quote(const std::string&); };
 struct Sensors { static int64_t ToSeconds(const uint8_t bcd[7]); static void FromSeconds(int64_t utc, uint8_t bcd[7]); static int Percent(int gauge, int millivolts); };
 ''' + ''.join(func(*f) for f in (
-    ('media_player.cc', 'struct Adpcm'), ('media_player.cc', 'uint32_t MediaPlayer::Hash'), ('content.cc', 'std::string Content::Title'), ('content.cc', 'int32_t Content::Front'), ('ui/photo.c', 'static const uint8_t PATTERN['), ('ui/photo.c', 'void kids_ui_dither'), ('guoguo_display.cc', 'static std::string SixDigits'), ('guoguo_display.h', 'struct ChatWatch'), ('nap.h', 'struct Nap'),
+    ('media_player.cc', 'struct Adpcm'), ('media_player.cc', 'uint32_t MediaPlayer::Hash'), ('content.cc', 'std::string Content::Title'), ('content.cc', 'int32_t Content::Front'), ('ui/photo.c', 'static const uint8_t PATTERN['), ('ui/photo.c', 'void kids_ui_dither'), ('guoguo_display.cc', 'static std::string SixDigits'), ('guoguo_display.h', 'struct ChatWatch'), ('nap.h', 'struct Nap'), ('nap.h', 'struct Lift'), ('guoguo_codec.h', 'struct Loudness'),
     ('transfer.cc', 'std::string Transfer::Decode'), ('transfer.cc', 'bool Transfer::Allowed'), ('transfer.cc', 'std::string Transfer::Quote'),
     ('sensors.cc', 'int64_t Sensors::ToSeconds'), ('sensors.cc', 'void Sensors::FromSeconds'), ('sensors.cc', 'int Sensors::Percent'))) + '''
 static std::string Bytes(const char* s) { std::string out; for (; s[0] && s[1]; s += 2) out += static_cast<char>(strtol(std::string(s, 2).c_str(), nullptr, 16)); return out; }
@@ -106,6 +110,19 @@ int main() {
                 sscanf(s.c_str(), "%d %d %d %d:%d %d %d %d", &shaken, &still, &nap.ignored, &t.tm_hour, &t.tm_min, &t.tm_year, &t.tm_yday, &nap.full_day);
                 nap.bedtime = 20 * 60 + 30;
                 r = std::to_string(nap.After(shaken, still, t));
+                break;
+            }
+            case 'M': {      // 开机后第几毫秒动了一次。答案是第几毫秒算被拿起来
+                Lift lift;
+                char* p = line + 1;
+                while (*p == ' ') { const int64_t now = strtoll(p, &p, 10); if (lift.Moved(now)) r += std::to_string(now) + ' '; }
+                break;
+            }
+            case 'B': {      // 多响×多少个 10 毫秒。答案是最后有多响
+                Loudness l;
+                int peak = 0, times = 0, used = 0;
+                for (const char* p = s.c_str(); sscanf(p, "%dx%d%n", &peak, &times, &used) == 2; p += used) while (times--) l.Add(peak);
+                r = std::to_string(l.Recent());
                 break;
             }
             case 'V': {      // 和 Track::NextOfClip 一样，5 个字节是 8 个采样
@@ -206,6 +223,17 @@ for shaken, still, ignored, clock, day, full, want in (
         (1, -1, 0, '15:00', 200, -1, WAIT)):      # 六轴没回应，不能醒个不停
     add('N', f'{shaken} {still} {ignored} {clock} 126 {day} {full}', want)
 add('N', '1 999 0 0:05 70 0 -1', WAKE)      # 时钟没走，不知道几点
+
+# 醒着时算不算被拿起来：磕一下桌子只动一两下；拿起来会接着动。放下 30 秒以后，再拿起来又算一次
+def moves(*bursts):
+    return ' '.join(str(int(start * 1000 + i * 91)) for start, n in bursts for i in range(n))
+for bursts, want in ((((100, 1),), ''), (((100, 3),), ''), (((100, 4),), '100273 '), (((100, 20),), '100273 '), (((100, 2), (103, 2), (106, 2), (109, 3)), ''), (((100, 2), (103, 12)), '103273 '),
+                     (((100, 12), (110, 12), (130, 12)), '100273 '), (((100, 12), (130.7, 12)), '100273 '), (((100, 12), (132, 12)), '100273 132273 '), (((100, 12), (115, 1), (132, 12)), '100273 132273 ')):
+    add('M', moves(*bursts), want)
+
+# 喊它的声音有多响：看刚才 1.5 秒里响了好一会儿的，磕一下桌子不算
+for text, want in (('0x0', 0), ('80x150', 80), ('80x140 20000x3 80x7', 80), ('80x60 900x20 300x70', 900), ('2000x50 80x150', 80), ('80x100 500x9 80x20', 80), ('80x100 500x10 80x20', 500), ('32768x150', 32768)):
+    add('B', text, want)
 
 # 电量：量得准就用电量计的，差太多就按电压估；电压越高电越多
 add('P', '56 3820', 56)

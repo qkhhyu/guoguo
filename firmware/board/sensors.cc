@@ -1,7 +1,6 @@
 #include "sensors.h"
 #include "application.h"
 #include "config.h"
-#include "nap.h"
 #include "settings.h"
 
 #include <driver/usb_serial_jtag.h>
@@ -136,7 +135,17 @@ bool Sensors::PickedUp() {
     const int level = gpio_get_level(MOTION_INT_PIN);
     if (level == motion_level_) return false;
     motion_level_ = level;
-    return Moved() >= Nap::kStill;
+    Moved();
+    return lift_.Moved(esp_timer_get_time() / 1000);
+}
+
+bool Sensors::StillMoving() {
+    int level = gpio_get_level(MOTION_INT_PIN), moves = 0;
+    for (int i = 0; i < 100 && moves < 2; i++) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+        if (gpio_get_level(MOTION_INT_PIN) != level) level = !level, moves++;
+    }
+    return moves == 2;
 }
 
 // 板子没有哪个脚看得到充电线，只能看电流：插着线时用的是线的电，电池不放电。

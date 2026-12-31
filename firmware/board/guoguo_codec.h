@@ -9,6 +9,22 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
+#include <functional>
+#include <iterator>
+
+// 刚才 1.5 秒里，麦克风听到的有多响。取第十响的那 10 毫秒：磕一下桌子只响一瞬间，说话会响好一会儿
+struct Loudness {
+    std::atomic<uint16_t> peaks[150] = {};
+    unsigned at = 0;
+
+    void Add(int peak) { peaks[at++ % 150] = static_cast<uint16_t>(peak); }      // 每 10 毫秒最响的那一下，0~32768
+    int Recent() const {
+        uint16_t v[150];
+        std::copy(std::begin(peaks), std::end(peaks), v);
+        std::nth_element(v, v + 9, v + 150, std::greater<>());
+        return v[9];
+    }
+};
 
 class GuoguoCodec : public BoxAudioCodec {
 public:
@@ -47,10 +63,12 @@ public:
             mic = std::max(mic, std::abs(static_cast<int>(data[i])));
             ref = std::max(ref, std::abs(static_cast<int>(data[i + 1])));
         }
+        loudness_.Add(mic);
         if (mic > mic_peak_) mic_peak_ = mic;
         if (ref > ref_peak_) ref_peak_ = ref;
         return true;
     }
+    int loudness() const { return loudness_.Recent(); }
     // 上次取走之后的最大音量，0~32768。写进日志，用来判断麦克风有没有在工作
     int TakeMicPeak() { return mic_peak_.exchange(0); }
     int TakeRefPeak() { return ref_peak_.exchange(0); }
@@ -125,6 +143,7 @@ private:
     std::mutex write_mutex_;      // 保护下面三个
     Louder chat_, media_;
     esp_timer_handle_t idle_timer_ = nullptr;
+    Loudness loudness_;
     std::atomic<bool> media_active_{false};
     std::atomic<int> max_volume_{100}, output_level_{0}, input_level_{0}, mic_peak_{0}, ref_peak_{0}, pauses_{0};
 };

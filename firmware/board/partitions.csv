@@ -1,12 +1,13 @@
 # 前半和小智 v2 分区表一致：双份程序，在线升级失败能退回。
-# 后 8 MB：assets 放小智的唤醒词模型，font 放聊天的字库（tools/fonts.mjs），art 放图包（tools/art.mjs），voice 放界面短句和自带故事的录音（tools/voice.py）。
+# 后 8 MB：assets 放小智的唤醒词模型，coredump 放最后一次出错时的现场，font 放聊天的字库（tools/fonts.mjs），art 放图包（tools/art.mjs），voice 放界面短句和自带故事的录音（tools/voice.py）。
 # Name,   Type, SubType, Offset,   Size
 nvs,      data, nvs,     0x9000,   0x4000
 otadata,  data, ota,     0xd000,   0x2000
 phy_init, data, phy,     0xf000,   0x1000
 ota_0,    app,  ota_0,   0x20000,  0x3f0000
 ota_1,    app,  ota_1,   0x410000, 0x3f0000
-assets,   data, spiffs,  0x800000, 0x100000
+assets,   data, spiffs,  0x800000, 0xe0000
+coredump, data, coredump,0x8e0000, 0x20000
 font,     data, 0x42,    0x900000, 0x100000
 art,      data, 0x40,    0xa00000, 0x200000
 voice,    data, 0x41,    0xc00000, 0x400000

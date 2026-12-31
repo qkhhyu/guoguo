@@ -75,6 +75,7 @@ lv_obj_t *ui_add_friend_button(lv_obj_t *parent, lv_event_cb_t clicked);      /*
 void ui_full_screen(bool on);                /* 画面要铺满：小伙伴待几秒就自己躲到屏幕下面。孩子点一下屏幕时再调用一次，它又回来待几秒。false：一直在 */
 void ui_hang_up(void);                       /* 不聊了。没在聊就什么也不做 */
 void ui_tell_offline(void);                  /* 说连不上网，提议离线玩法 */
+void ui_tell_tired(void);                    /* 今天玩够了，请他明天再来 */
 void ui_not_for_kids(void);                  /* 孩子闯进大人的地方：哄他回桌面 */
 bool ui_for_adults(void);                    /* 屏幕上是给大人看的：家长设置，或者提示卡 */
 lv_obj_t *ui_qr(lv_obj_t *parent, int cx, int cy, int size, const char *text);      /* 二维码，边长不超过 size */
@@ -129,7 +130,7 @@ bool theme_set(int index);          /* 有变化才返回 true */
 int theme_find(const char *id);
 
 /* 小伙伴 */
-lv_obj_t *friend_create(lv_obj_t *parent);      /* 整屏的脸 */
+void friend_create(lv_obj_t *page);             /* 整屏的脸，直接画在这一页上，不再套一层，省栈 */
 void friend_giggle(lv_point_t p);
 lv_obj_t *friend_visit(lv_obj_t *parent);       /* 在别的应用里喊它：小小的，站在屏幕下面 */
 void friend_sink(void *visit, int32_t v);       /* 往下沉多少。0 是站好，SCR 是完全看不见 */

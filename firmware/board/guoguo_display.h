@@ -47,6 +47,7 @@ public:
     bool SetFriend(const std::string& theme);
     void GoHome();
     void ExpectHotspot();                    // 接下来热点打开时，要在屏幕上告诉大人怎么连
+    bool Called();                           // 听见像是有人喊“你好小智”，要不要理
     bool MayPowerDown() const;               // 屏幕因为没人玩关着，又只靠电池，也没在忙别的
     void BeforeNap(Nap& nap);                // 断电前：今天玩了多久存好，什么时候拿起来不该醒记好
 
@@ -101,6 +102,7 @@ private:
     int happy_ticks_ = 0, ticks_ = 0, voice_ticks_ = 0, seconds_ = 0;
     std::string playing_;      // 正在讲的故事，没有就是空的
     uint32_t second_at_ = 0;
+    std::string crashes_;      // 出错重启过几次，写日志用
     std::mutex pending_mutex_;                  // 保护下面三个，小智的任务写，界面任务取
     std::string pending_app_, heard_text_, says_text_;
     int pending_ticks_ = 0;

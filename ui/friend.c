@@ -199,11 +199,11 @@ static void tuck_in(friend_t *f)
     if (T->paw != ART_NONE) for (int i = 0; i < 2; i++) darken(ui_img(f->root, art(T->paw), (i ? 250 : 110) - 30, edge + 10 - 24), DUSK, DUSK_OPA);
 }
 
-lv_obj_t *friend_create(lv_obj_t *parent)
+void friend_create(lv_obj_t *page)
 {
     friend_t *f = lv_calloc(1, sizeof(*f));
     f->th = T;
-    f->root = ui_layer(parent, 0, 0, SCR, SCR);
+    f->root = page;
     const bool night = tired(), tucked = night && T->night == ART_NONE;
     const uint32_t line = night && !tucked ? 0xFFD9B0 : INK;      /* 夜景图的脸是暗的，要用亮线条 */
     f->fx = MID; f->fy = T->face_y; f->ex = 60; f->leaf_y = -18;
@@ -254,7 +254,7 @@ lv_obj_t *friend_create(lv_obj_t *parent)
     f->blink_in = 60;
     if (S.woken) f->giggle = 40;      /* 刚睡醒，先笑一笑 */
     active = f;
-    return run(f->root, tick, f);
+    run(f->root, tick, f);
 }
 
 /* 摸一摸：眼睛看向手指，然后笑 */

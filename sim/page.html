@@ -100,13 +100,13 @@ const status=()=>{const d=new Date;ex.ui_status(low?9:82,0,d.getHours()*60+d.get
 const TALK=[['我想听故事','好呀，我们去找月亮听故事',1],['我要点星星','好呀，我们去叫醒小星星',6],['我要拔萝卜','好呀，拔萝卜去啰',5],['我要玩游戏','来吧，我们戳泡泡',2],['看看照片','咔嚓，照片在这里',3],['放动画片','小剧场要开演啦',4],['你叫什么名字',()=>`我叫${who()}，${ABOUT[kind]}，你呢？`,0]];
 async function converse(heard,reply,app){
   if(typeof reply==='function')reply=reply();
+  if(!ex.ui_called()){if(rest>1)cap.textContent=who()+'睡着了，喊它不理，碰一下才醒。';return}      // 今天玩够了，或者夜里睡着了：和板子上一样，喊它不聊
   if(off){turn++;setMood(0);return say('我现在连不上网，不能聊天。往左滑，听故事、玩游戏都可以')}
   const t=++turn,on=()=>t===turn;
   say('');cap.textContent='你：'+heard;
   setMood(1);await wait(1300);if(!on())return;
   setMood(2);write(heard,'heard');await wait(900);if(!on())return;
-  if(done)[reply,app]=['我困啦，明天再玩吧',0];
-  else if(bed&&app>1)[reply,app]=['天黑啦，我们听故事好不好',1];
+  if(bed&&app>1)[reply,app]=['天黑啦，我们听故事好不好',1];
   setMood(3);write(reply,'says');await say(reply);if(!on())return;
   if(app){ex.ui_open(app);await wait(350);if(!on())return;setMood(0)}
   else{setMood(4);await wait(1100);if(on())setMood(0)}

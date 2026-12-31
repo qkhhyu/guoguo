@@ -94,7 +94,7 @@ static void tap(int i, lv_point_t p)
     H->sfx(KIDS_SFX_TAP);
     if (i != P_FRIEND) { ui_go(APP[i]); return; }
     friend_giggle(p);
-    if (S.time_up) talk_tell("我困啦，明天再来找我玩吧");
+    if (S.time_up) ui_tell_tired();
     else if (S.offline) ui_tell_offline();
     else H->talk();
 }

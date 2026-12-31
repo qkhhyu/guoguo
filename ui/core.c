@@ -226,6 +226,7 @@ void ui_hang_up(void)
 }
 
 void ui_tell_offline(void) { talk_tell("我现在连不上网，不能聊天。往左滑，听故事、玩游戏都可以"); }
+void ui_tell_tired(void) { talk_tell("我困啦，明天再来找我玩吧"); }
 
 /* ---------- 应用切换 ---------- */
 void ui_not_for_kids(void)
@@ -355,6 +356,14 @@ void kids_ui_voice(kids_voice_t state)
         if (now) home_show_friend();
     } else if (now && !before) visit_start();
     else if (before && !now && visit) visit_end();
+}
+
+/* 今天玩够了，和点小伙伴一样只说一句。夜里睡着了就不理：多半是大人在旁边说话 */
+bool kids_ui_called(void)
+{
+    if (S.voice != KIDS_VOICE_IDLE) return true;
+    if (S.time_up && cur == &APP_HOME && !ui_asleep()) ui_tell_tired();
+    return !S.time_up && !(S.bedtime && ui_asleep());
 }
 
 void kids_ui_voice_level(int percent) { S.level = LV_CLAMP(0, percent, 100); }

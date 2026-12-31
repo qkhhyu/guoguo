@@ -1,4 +1,4 @@
-// 快速查错：只对我们自己的固件文件做语法检查，不必等整个固件编译。要求已经配置过一次（build/compile_commands.json）。
+// 快速查错：只对我们自己的固件文件，和 patch() 改过的小智文件（旁边有 .orig）做语法检查，不必等整个固件编译。要求已经配置过一次（build/compile_commands.json）。
 import { readFileSync, existsSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { freemem } from 'node:os';
@@ -22,7 +22,7 @@ function split(line) {
   return out;
 }
 const only = process.argv.slice(2);
-const jobs = JSON.parse(readFileSync(db, 'utf8')).filter(c => c.file.replace(/\\/g, '/').includes('/boards/guoguo/') && (only.length ? only.includes(basename(c.file)) : !/^font_/.test(basename(c.file))));
+const jobs = JSON.parse(readFileSync(db, 'utf8')).filter(c => (c.file.replace(/\\/g, '/').includes('/boards/guoguo/') || existsSync(c.file + '.orig')) && (only.length ? only.includes(basename(c.file)) : !/^font_/.test(basename(c.file))));
 let bad = 0;
 const check = (c) => new Promise(done => {
   const args = split(c.command), exe = args.shift(), o = args.indexOf('-o');

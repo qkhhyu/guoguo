@@ -44,6 +44,8 @@ patch('main/CMakeLists.txt', [
     set(BUILTIN_TEXT_FONT font_noto_sans_basic_20_4)
     set(BUILTIN_ICON_FONT font_material_symbols_20_4)
 elseif(CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_LCD_1_85B)\n`],
+  // 存出错现场的部件。不能写在上面那种只管一块板的条件里：那时小智已经挑完要带哪些部件了
+  ['    list(APPEND MAIN_PRIV_REQUIRES_EXTRA esp_driver_usb_serial_jtag)\n', '    list(APPEND MAIN_PRIV_REQUIRES_EXTRA esp_driver_usb_serial_jtag espcoredump)\n'],
   ['# 九川 ESP32-S3 板载 TF 卡走 SDMMC 1-bit 模式\n', `if(CONFIG_BOARD_TYPE_GUOGUO_185B)
     list(APPEND MAIN_PRIV_REQUIRES_EXTRA esp_driver_sdmmc sdmmc)
 endif()
@@ -59,6 +61,15 @@ patch('main/audio/codecs/box_audio_codec.h', [['class BoxAudioCodec : public Aud
 patch('main/application.cc', [      // 开机时连上网、连不上服务器，都不用响一声：现在每次睡醒都要重新连，孩子可能正听着故事，夜里不小心碰到它也会响
   ['    if (!has_error) {\n        Schedule([this]() {\n            // Play the success sound to indicate the device is ready\n            audio_service_.PlaySound(Lang::Sounds::OGG_SUCCESS);\n        });\n    }\n', ''],
   ['Alert(Lang::Strings::ERROR, buffer, "cloud_off", Lang::Sounds::OGG_EXCLAMATION);', 'Alert(Lang::Strings::ERROR, buffer, "cloud_off");'],
+  // 听见像是有人喊它，先问一声要不要理。模型自己报的是拼音，服务器要汉字
+  ['    auto wake_word = audio_service_.GetLastWakeWord();\n    ESP_LOGI(TAG, "Wake word detected: %s (state: %d)", wake_word.c_str(), (int)state);\n',
+    '    const std::string wake_word = CONFIG_WAKE_WORD_DISPLAY_NAME;\n    ESP_LOGI(TAG, "Wake word detected: %s (state: %d)", wake_word.c_str(), (int)state);\n    extern bool GuoguoCalled();\n    if (!GuoguoCalled()) {\n        audio_service_.EnableWakeWordDetection(true);\n        return;\n    }\n'],
+]);
+patch('main/audio/engines/afe_audio_engine.cc', [
+  // 有多像才算喊它。越高越不容易认错，也越容易喊不应，怎么定的见 docs/architecture.md
+  ['    afe_iface_->print_pipeline(afe_data_);\n', '    afe_iface_->print_pipeline(afe_data_);\n    afe_iface_->set_wakenet_threshold(afe_data_, 1, 0.65f);\n'],
+  // 任务自己删掉自己时，里面的数组不会还，每喊一次漏 2 KB。小智 2.7.0 里修了
+  ['            ESP_LOGI(TAG, "Encoded wake word into %d packets in %ld ms", packets,', '            std::vector<int16_t>().swap(input);\n            ESP_LOGI(TAG, "Encoded wake word into %d packets in %ld ms", packets,'],
 ]);
 patch('main/boards/common/portal_settings.cc', [      // 什么时候睡觉由 ui/rest.c 决定，不让家长在换 Wi-Fi 的网页上看到没有用的设置
   ['    groups.push_back(SleepGroup());\n', '    static_cast<void>(SleepGroup);\n'],
@@ -106,15 +117,16 @@ const idf = (...cmds) => run('powershell.exe', ['-NoProfile', '-ExecutionPolicy'
   `$ErrorActionPreference='Stop'; . '${join(IDF, 'export.ps1')}' | Out-Null; $ErrorActionPreference='Continue'; Set-Location '${XZ}'; ${cmds.map(c => `${c}; if ($LASTEXITCODE) { exit $LASTEXITCODE }`).join('; ')}`], { env });
 
 // 借用小智的构建脚本完成配置（板型、语言、唤醒词），编译改由下面控制
-writeFileSync(join(XZ, 'build-configure.py'), `import sys
+const configure = `import sys
 sys.path.insert(0, 'scripts')
 import build as b
 run = b._run_idf
 b._run_idf = lambda *a, **k: None if a == ('build',) else run(*a, **k)
 b.merge_bin = lambda *a, **k: None
-b.main(['guoguo/guoguo-185b', '--name', 'guoguo-185b', '--language', 'zh-CN'])
-`);
-const stamp = join(XZ, 'build/guoguo-configured'), key = createHash('sha256').update([...wanted].filter(([f]) => /\.(json|csv|cmake)$/.test(f)).map(([, p]) => readFileSync(p, 'utf8')).join('') + [...wanted.keys()].join() + ['main/CMakeLists.txt', 'main/Kconfig.projbuild'].map(f => readFileSync(join(XZ, f), 'utf8')).join('')).digest('hex');
+b.main(['guoguo/guoguo-185b', '--name', 'guoguo-185b', '--language', 'zh-CN', '--wake-word', 'wn9l_nihaoxiaozhi_tts3'])
+`;
+writeFileSync(join(XZ, 'build-configure.py'), configure);
+const stamp = join(XZ, 'build/guoguo-configured'), key = createHash('sha256').update([...wanted].filter(([f]) => /\.(json|csv|cmake)$/.test(f)).map(([, p]) => readFileSync(p, 'utf8')).join('') + [...wanted.keys()].join() + configure + ['main/CMakeLists.txt', 'main/Kconfig.projbuild'].map(f => readFileSync(join(XZ, f), 'utf8')).join('')).digest('hex');
 if (process.argv.includes('--configured')) writeFileSync(stamp, key);      // 只在确认配置没变时用，跳过配置
 if (!existsSync(join(XZ, 'build/build.ninja')) || !existsSync(stamp) || readFileSync(stamp, 'utf8') !== key) {      // 配置要好几分钟，没变就跳过
   idf('python build-configure.py');
