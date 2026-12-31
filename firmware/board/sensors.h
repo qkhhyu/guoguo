@@ -39,6 +39,7 @@ private:
 
     i2c_master_bus_handle_t bus_;
     i2c_master_dev_handle_t gauge_ = nullptr, clock_ = nullptr, motion_ = nullptr;
+    int motion_level_ = 1;              // 上次看到的 INT1
     std::atomic<int> battery_{-1};
     std::atomic<bool> charging_{false};
     std::atomic<int> draining_{0};      // 连着几次看到电池在放电

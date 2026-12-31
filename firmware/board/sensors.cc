@@ -56,7 +56,6 @@ Sensors::Sensors(i2c_master_bus_handle_t bus) : bus_(bus) {
     gpio_config_t pin = {};
     pin.pin_bit_mask = BIT64(MOTION_INT_PIN);
     pin.mode = GPIO_MODE_INPUT;
-    pin.pull_up_en = GPIO_PULLUP_ENABLE;
     ESP_ERROR_CHECK(gpio_config(&pin));
     motion_ = Open(kMotion, "Motion sensor");
     if (motion_ && esp_reset_reason() != ESP_RST_DEEPSLEEP) {      // 断电睡觉时六轴没断电，还记着怎么做
@@ -99,7 +98,9 @@ void Sensors::AfterNap(const char* woken_by, int looks) {
     ESP_LOGI(TAG, "%s", s);
 }
 
-// 让六轴自己盯着，断电睡觉时也开着：一秒看 11 次，和上一次差 0.1 g 以上就算动了，把 INT1 翻个电平。
+// 让六轴自己盯着，断电睡觉时也开着：一秒看 11 次，和上一次差 0.06 g 以上就算动了。
+// 平静地拿到眼前，算下来大约差 0.06～0.15 g；躺在桌上，量到的抖动只有 0.012 g 上下。
+// 动一次，INT1 就翻一次电平，要到下一次动才翻回来。手册说读过 STATUS1 就复原，在板子上量过，不会。
 // 看得这么慢是为了省电，而且桌子被碰一下那种很快的抖动，大半会被它滤掉。步骤见 QMI8658A 手册第 12 章
 bool Sensors::WatchMotion() {
     auto write = [this](uint8_t reg, uint8_t value) {
@@ -118,12 +119,11 @@ bool Sensors::WatchMotion() {
     vTaskDelay(pdMS_TO_TICKS(30));
     return write(0x09, 0x80)                          // CTRL8：命令做完了看寄存器，不占用 INT1
            && write(0x03, 0x0E)                       // CTRL2：±2 g，省电，一秒 11 次
-           && write(0x0B, 100) && write(0x0C, 0x84)   // CAL1：差 100 mg 算动了；用 INT1，平时是高电平，刚开始的 4 次不算
+           && write(0x0B, 60) && write(0x0C, 0x84)    // CAL1：差 60 mg 算动了；用 INT1，从高电平开始，头 4 次不算
            && write(0x0A, 0x08) && finished(true) && write(0x0A, 0x00) && finished(false)      // CTRL9：就照上面的做
            && write(0x08, 0x01) && write(0x02, 0x48);      // CTRL7：开始；CTRL1：接通 INT1
 }
 
-// 读过 STATUS1，INT1 就回到高电平，等下一次
 int Sensors::Moved() {
     uint8_t status = 0;
     if (!Read(motion_, 0x2F, &status, 1) || status == 0xFF || !(status & 0x04)) return -1;
@@ -132,7 +132,12 @@ int Sensors::Moved() {
     return still;
 }
 
-bool Sensors::PickedUp() { return !gpio_get_level(MOTION_INT_PIN) && Moved() >= Nap::kStill; }
+bool Sensors::PickedUp() {
+    const int level = gpio_get_level(MOTION_INT_PIN);
+    if (level == motion_level_) return false;
+    motion_level_ = level;
+    return Moved() >= Nap::kStill;
+}
 
 // 板子没有哪个脚看得到充电线，只能看电流：插着线时用的是线的电，电池不放电。
 // 线的电不够用时电池也会帮忙，看起来像没插线，所以连着电脑就一定不算

@@ -90,10 +90,9 @@ private:
 
     // 芯片断电。触摸和 BOOT 键随时能叫醒它，六轴要看情况
     [[noreturn]] static void Sleep(Nap::Next next) {
-        uint64_t pins = BIT64(TOUCH_INT_PIN) | BIT64(BOOT_BUTTON_GPIO);
-        if (next == Nap::kListen) pins |= BIT64(MOTION_INT_PIN);
+        ESP_ERROR_CHECK(esp_sleep_enable_ext1_wakeup_io(BIT64(TOUCH_INT_PIN) | BIT64(BOOT_BUTTON_GPIO), ESP_EXT1_WAKEUP_ANY_LOW));
+        if (next == Nap::kListen) ESP_ERROR_CHECK(esp_sleep_enable_ext0_wakeup(MOTION_INT_PIN, !gpio_get_level(MOTION_INT_PIN)));      // 等它翻到另一边
         else ESP_ERROR_CHECK(esp_sleep_enable_timer_wakeup((next == Nap::kWait ? 1 : 20) * 60 * 1000000ULL));
-        ESP_ERROR_CHECK(esp_sleep_enable_ext1_wakeup_io(pins, ESP_EXT1_WAKEUP_ANY_LOW));
         esp_deep_sleep_start();
     }
 
@@ -106,11 +105,11 @@ private:
 
     // 芯片又通电了。碰了屏幕、按了键、被拿起来，才真的醒；不然接着睡，屏幕一直没亮过
     void WakeUpOrSleepOn() {
-        const uint64_t pins = esp_sleep_get_ext1_wakeup_status();      // 到时间了自己醒的，就是 0
+        const uint64_t pins = esp_sleep_get_ext1_wakeup_status();
         touched_ = pins & BIT64(TOUCH_INT_PIN);
-        const bool button = pins & BIT64(BOOT_BUTTON_GPIO);
+        const bool button = pins & BIT64(BOOT_BUTTON_GPIO), shaken = esp_sleep_get_wakeup_causes() & BIT(ESP_SLEEP_WAKEUP_EXT0);      // 都不是，就是到时间了自己醒的
         if (!touched_ && !button) {
-            const Nap::Next next = nap.After(pins != 0, sensors_->Moved(), Now());
+            const Nap::Next next = nap.After(shaken, sensors_->Moved(), Now());
             if (next != Nap::kWake) {
                 nap.looks++;
                 Sleep(next);
